@@ -15,6 +15,7 @@ Usage (from the project root):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 import time
 from dataclasses import dataclass
@@ -66,6 +67,10 @@ REQUIRED_TASK_KEYS = ("run_id", "task_id", "title", "task_file", "allowed_paths"
 
 class RunnerError(RuntimeError):
     """Raised for configuration or startup problems that stop the runner."""
+
+
+class RuntimeTamperError(RunnerError):
+    """Raised when the local agent modified a runtime file it must never touch (D-015)."""
 
 
 @dataclass
@@ -127,6 +132,11 @@ class Runner:
                     return STATUS_BLOCKED
                 if not self._handle_review(review):
                     return self.state["status"]
+        except RuntimeTamperError as exc:
+            self._log(f"runtime tamper: {exc}")
+            self._set_status(STATUS_BLOCKED)
+            self._emit("RUN_COMPLETED", final_status=STATUS_BLOCKED, reason=str(exc))
+            return STATUS_BLOCKED
         except (RunnerError, ProtocolError, BackendError, WorkspaceError, OSError) as exc:
             self._fail(str(exc))
             return STATUS_FAILED
@@ -184,6 +194,15 @@ class Runner:
             )
         self.state = existing
 
+    def _runtime_digests(self) -> dict[str, str | None]:
+        """SHA-256 of the files only the runner or reviewer may write (git-ignored, so git cannot see them)."""
+        digests: dict[str, str | None] = {}
+        for path in (self.state_path, self.events.path, self.review_path):
+            digests[path.name] = (
+                hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+            )
+        return digests
+
     def _check_clean_tree(self) -> None:
         changed = git_changed_files(self.root)
         if changed:
@@ -217,7 +236,13 @@ class Runner:
         """Run the backend once, then gather test and scope results and hand over to the reviewer."""
         attempt = self.state["iteration"]
         feedback = self.state.get("feedback")
+        before = self._runtime_digests()
         report = self.backend.run_task(self.root, self.task, feedback)
+        after = self._runtime_digests()
+        tampered = sorted(name for name in before if before[name] != after[name])
+        if tampered:
+            self._emit("RUNTIME_TAMPER", attempt=attempt, files=tampered)
+            raise RuntimeTamperError(f"runtime files modified during attempt {attempt}: {tampered}")
         changed = git_changed_files(self.root)
         violations = scope_violations(changed, self.task["allowed_paths"])
         exit_code, output = run_pytest(self.root, timeout_s=self.config.test_timeout_s)

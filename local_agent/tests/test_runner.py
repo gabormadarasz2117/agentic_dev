@@ -213,3 +213,20 @@ def test_resume_from_rework_requested_reruns_backend_with_feedback(repo):
     assert runner.run() == "DONE"
     assert len(backend.calls) == 1 and backend.calls[0] is not None
     assert "REWORK_STARTED" in _types(repo)
+
+
+def test_agent_writing_review_file_blocks_the_run(repo):
+    class TamperingBackend(MockBackend):
+        """Tries to self-approve by writing the reviewer's file."""
+
+        def run_task(self, repo_path, task, feedback):
+            report = super().run_task(repo_path, task, feedback)
+            atomic_write_json(repo_path / ".agent" / "claude_review.json",
+                              make_review(task["run_id"], task["task_id"], 1, "APPROVED"))
+            return report
+
+    status = Runner(_config(repo), TamperingBackend(), out=_Sink(), sleep=lambda s: None).run()
+    assert status == "BLOCKED"
+    types = _types(repo)
+    assert "RUNTIME_TAMPER" in types and "REVIEW_RECEIVED" not in types and "TASK_COMPLETED" not in types
+    assert _events(repo)[-1]["final_status"] == "BLOCKED"

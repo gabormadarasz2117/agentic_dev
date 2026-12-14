@@ -91,3 +91,17 @@ def test_tail_truncates_from_the_start():
     result = tail(text, limit=10)
     assert result.endswith("END") and result.startswith("...[truncated]")
     assert tail("short", limit=10) == "short"
+
+
+def test_git_diff_text_never_reads_through_symlink_outside_repo(tmp_path):
+    secret_dir = tmp_path / "outside"
+    secret_dir.mkdir()
+    (secret_dir / "secret.txt").write_text("TOP SECRET\n", encoding="utf-8")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "a.txt").write_text("one\n", encoding="utf-8")
+    init_repo(repo)
+    (repo / "leak.txt").symlink_to(secret_dir / "secret.txt")
+    text = git_diff_text(repo, ["leak.txt"])
+    assert "TOP SECRET" not in text
+    assert "SKIPPED (outside repository): leak.txt" in text
