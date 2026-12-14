@@ -1,0 +1,215 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from local_agent.backend import MockBackend
+from local_agent.protocol import EventLog, atomic_write_json, load_state
+from local_agent.runner import Runner, RunnerConfig
+from local_agent.tests.support import make_review, make_task_repo
+
+
+class CountingBackend(MockBackend):
+    """MockBackend that records the feedback it received for each call."""
+
+    def __init__(self):
+        self.calls = []
+
+    def run_task(self, repo, task, feedback):
+        self.calls.append(feedback)
+        return super().run_task(repo, task, feedback)
+
+
+class ScriptedRunner(Runner):
+    """Runner whose reviewer is a scripted list of decisions (test seam, see docs/DECISIONS.md D-011)."""
+
+    def __init__(self, *args, decisions, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._decisions = list(decisions)
+
+    def _wait_for_review(self):
+        if not self._decisions:
+            return None
+        decision = self._decisions.pop(0)
+        findings = []
+        if decision == "CHANGES_REQUESTED":
+            findings = [{"severity": "major", "file": "src/text_utils.py",
+                         "finding": "scripted finding", "required_action": "fix it"}]
+        return make_review(self.task["run_id"], self.task["task_id"], self.state["iteration"], decision, findings)
+
+
+def _config(repo, **overrides):
+    values = dict(repo_root=repo, review_timeout_s=0.0, poll_interval_s=0.0, test_timeout_s=120.0, max_rework_iterations=3)
+    values.update(overrides)
+    return RunnerConfig(**values)
+
+
+def _events(repo):
+    return EventLog(Path(repo) / ".agent" / "events.jsonl").read()
+
+
+def _types(repo):
+    return [e["type"] for e in _events(repo)]
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return make_task_repo(tmp_path / "repo")
+
+
+def test_dirty_working_tree_fails_the_run(repo):
+    (repo / "stray.txt").write_text("unexpected\n", encoding="utf-8")
+    status = Runner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None).run()
+    assert status == "FAILED"
+    assert "RUN_FAILED" in _types(repo)
+    assert load_state(repo / ".agent" / "state.json")["status"] == "FAILED"
+
+
+def test_missing_review_times_out_to_blocked(repo):
+    status = Runner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None).run()
+    assert status == "BLOCKED"
+    types = _types(repo)
+    assert "REVIEW_TIMEOUT" in types and types[-1] == "RUN_COMPLETED"
+    assert types.index("TASK_COMPLETED") < types.index("WAITING_FOR_REVIEW") < types.index("REVIEW_TIMEOUT")
+
+
+def test_invalid_review_is_rejected_and_not_processed(repo):
+    (repo / ".agent" / "claude_review.json").write_text("{not json", encoding="utf-8")
+    status = Runner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None).run()
+    assert status == "BLOCKED"
+    assert "REVIEW_REJECTED" in _types(repo)
+    assert load_state(repo / ".agent" / "state.json")["processed_review_ids"] == []
+
+
+def test_changes_then_approved_completes_the_run(repo):
+    backend = CountingBackend()
+    runner = ScriptedRunner(_config(repo), backend, out=_Sink(), sleep=lambda s: None,
+                            decisions=["CHANGES_REQUESTED", "APPROVED"])
+    assert runner.run() == "DONE"
+    assert len(backend.calls) == 2
+    assert backend.calls[0] is None and backend.calls[1]["decision"] == "CHANGES_REQUESTED"
+    state = load_state(repo / ".agent" / "state.json")
+    assert state["status"] == "DONE" and state["iteration"] == 2
+    assert state["processed_review_ids"] == ["REVIEW-TASK-001-1", "REVIEW-TASK-001-2"]
+    types = _types(repo)
+    assert types.count("TASK_COMPLETED") == 2
+    assert types.index("REWORK_STARTED") > types.index("REVIEW_RECEIVED")
+    assert types[-1] == "RUN_COMPLETED" and _events(repo)[-1]["final_status"] == "DONE"
+
+
+def test_rework_limit_blocks_the_run(repo):
+    backend = CountingBackend()
+    runner = ScriptedRunner(_config(repo, max_rework_iterations=2), backend, out=_Sink(),
+                            sleep=lambda s: None, decisions=["CHANGES_REQUESTED"] * 5)
+    assert runner.run() == "BLOCKED"
+    assert len(backend.calls) == 3  # first attempt + 2 rework rounds
+    last = _events(repo)[-1]
+    assert last["final_status"] == "BLOCKED" and "max_rework_iterations" in last["reason"]
+
+
+def test_interrupted_waiting_run_resumes_without_rerunning_backend(repo):
+    class Interrupting(ScriptedRunner):
+        def _wait_for_review(self):
+            raise KeyboardInterrupt
+
+    first_backend = CountingBackend()
+    with pytest.raises(KeyboardInterrupt):
+        Interrupting(_config(repo), first_backend, out=_Sink(), sleep=lambda s: None, decisions=[]).run()
+    assert load_state(repo / ".agent" / "state.json")["status"] == "WAITING_FOR_REVIEW"
+
+    second_backend = CountingBackend()
+    resumed = ScriptedRunner(_config(repo), second_backend, out=_Sink(), sleep=lambda s: None,
+                             decisions=["APPROVED"])
+    assert resumed.run() == "DONE"
+    assert len(first_backend.calls) == 1 and len(second_backend.calls) == 0
+    assert "WAITING_FOR_REVIEW" in _types(repo)
+
+
+def test_state_of_another_task_is_refused(repo):
+    other = json.loads((repo / ".agent" / "current_task.json").read_text(encoding="utf-8"))
+    other["run_id"] = "poc-other-run"
+    (repo / ".agent" / "current_task.json").write_text(json.dumps(other), encoding="utf-8")
+    Runner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None)  # constructing alone is fine
+    state_path = repo / ".agent" / "state.json"
+    state_path.write_text(json.dumps({**load_state_or_default(repo), "run_id": "poc-20261214-001"}), encoding="utf-8")
+    from local_agent.runner import RunnerError
+    runner = Runner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None)
+    with pytest.raises(RunnerError, match="another run"):
+        runner.run()
+
+
+def load_state_or_default(repo):
+    return {
+        "schema_version": 1, "run_id": "x", "current_task_id": "TASK-001", "status": "RUNNING",
+        "iteration": 1, "last_event_id": 0, "processed_review_ids": [], "feedback": None,
+        "updated_at": "2026-01-01T00:00:00Z",
+    }
+
+
+def test_protected_task_path_is_rejected(repo):
+    task = json.loads((repo / ".agent" / "current_task.json").read_text(encoding="utf-8"))
+    task["allowed_paths"] = ["tests/test_acceptance.py"]
+    (repo / ".agent" / "current_task.json").write_text(json.dumps(task), encoding="utf-8")
+    from local_agent.runner import RunnerError
+    with pytest.raises(RunnerError, match="protected"):
+        Runner(_config(repo), MockBackend(), out=_Sink()).run()
+
+
+class _Sink:
+    """Collects stdout event lines for assertions."""
+
+    def __init__(self):
+        self.lines = []
+
+    def write(self, text):
+        self.lines.append(text)
+
+    def flush(self):
+        return None
+
+
+def test_reused_review_id_is_reported(repo):
+    findings = [{"severity": "major", "file": "src/text_utils.py", "finding": "f", "required_action": "a"}]
+
+    class ReusingRunner(Runner):
+        """After every attempt the reviewer 'forgets' to change the review_id."""
+
+        def _attempt(self):
+            super()._attempt()
+            review = make_review(self.task["run_id"], self.task["task_id"], self.state["iteration"],
+                                 "CHANGES_REQUESTED", findings, review_id="REVIEW-DUP")
+            atomic_write_json(self.review_path, review)
+
+    runner = ReusingRunner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None)
+    assert runner.run() == "BLOCKED"
+    types_and_reasons = [(e["type"], e.get("reason", "")) for e in _events(repo)]
+    assert ("REVIEW_REJECTED", "review_id REVIEW-DUP was already used; use a new review_id") in types_and_reasons
+    assert load_state(repo / ".agent" / "state.json")["processed_review_ids"] == ["REVIEW-DUP"]
+
+
+def test_review_for_wrong_iteration_is_rejected(repo):
+    (repo / ".agent" / "claude_review.json").write_text(
+        json.dumps(make_review("poc-20261214-001", "TASK-001", 7, "APPROVED")), encoding="utf-8"
+    )
+    status = Runner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None).run()
+    assert status == "BLOCKED"
+    assert any(e["type"] == "REVIEW_REJECTED" and "does not match" in e["reason"] for e in _events(repo))
+
+
+def test_resume_from_rework_requested_reruns_backend_with_feedback(repo):
+    # Simulate a crash right after the rework decision was persisted.
+    state = load_state(repo / ".agent" / "state.json") if (repo / ".agent" / "state.json").exists() else None
+    assert state is None
+    seed = Runner(_config(repo), MockBackend(), out=_Sink(), sleep=lambda s: None)
+    seed.task = seed._load_task()
+    seed._init_state()
+    seed.state["status"] = "REWORK_REQUESTED"
+    seed.state["iteration"] = 2
+    seed.state["feedback"] = make_review("poc-20261214-001", "TASK-001", 1, "CHANGES_REQUESTED",
+                                         [{"severity": "major", "file": "src/text_utils.py", "finding": "f", "required_action": "a"}])
+    seed._save()
+    backend = CountingBackend()
+    runner = ScriptedRunner(_config(repo), backend, out=_Sink(), sleep=lambda s: None, decisions=["APPROVED"])
+    assert runner.run() == "DONE"
+    assert len(backend.calls) == 1 and backend.calls[0] is not None
+    assert "REWORK_STARTED" in _types(repo)

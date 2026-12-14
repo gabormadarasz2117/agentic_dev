@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261214-001",
+  "task_id": "TASK-001",
+  "title": "Implement normalize_whitespace",
+  "task_file": "task.md",
+  "allowed_paths": ["src/text_utils.py", "tests/test_text_utils.py"]
+}
