@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 
 FORBIDDEN_PATHS = (".agent/", ".git/", "local_agent/", "tests/test_acceptance.py")
+# Reviewer-owned tests the local agent's tools must not list, read or run (docs/DECISIONS.md D-027).
+AGENT_HIDDEN_PATHS = ("tests/test_acceptance.py",)
 GIT_TIMEOUT_S = 60
 PYTEST_ARGS = ("-q", "-rfE", "-p", "no:cacheprovider")
 
@@ -55,6 +57,11 @@ def is_forbidden(rel: str) -> bool:
         elif normalized == pattern:
             return True
     return False
+
+
+def is_hidden_from_agent(rel: str) -> bool:
+    """True when the agent's tools must not list, read or run rel (D-027)."""
+    return normalize_rel(rel) in AGENT_HIDDEN_PATHS
 
 
 def scope_violations(changed_files: list[str], allowed_paths: list[str]) -> list[str]:
@@ -143,10 +150,14 @@ def git_diff_text(root: Path, changed_files: list[str], max_chars: int = 20000) 
 
 
 def run_pytest(
-    root: Path, targets: list[str] | None = None, timeout_s: float = 120.0
+    root: Path,
+    targets: list[str] | None = None,
+    timeout_s: float = 120.0,
+    ignore: tuple[str, ...] = (),
 ) -> tuple[int, str]:
     """Run pytest in root with the current interpreter. Returns (exit_code, combined output)."""
-    cmd = [sys.executable, "-m", "pytest", *PYTEST_ARGS, *(targets or [])]
+    ignore_args = [f"--ignore={path}" for path in ignore]
+    cmd = [sys.executable, "-m", "pytest", *PYTEST_ARGS, *ignore_args, *(targets or [])]
     try:
         proc = subprocess.run(
             cmd,

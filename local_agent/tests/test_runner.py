@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from local_agent.backend import MockBackend
-from local_agent.protocol import EventLog, atomic_write_json, load_state
+from local_agent.protocol import EventLog, atomic_write_json, load_state, read_json
 from local_agent.runner import Runner, RunnerConfig
 from local_agent.tests.support import make_review, make_task_repo
 
@@ -230,3 +230,23 @@ def test_agent_writing_review_file_blocks_the_run(repo):
     types = _types(repo)
     assert "RUNTIME_TAMPER" in types and "REVIEW_RECEIVED" not in types and "TASK_COMPLETED" not in types
     assert _events(repo)[-1]["final_status"] == "BLOCKED"
+
+
+class StepsBackend(MockBackend):
+    """MockBackend that reports an LLM step count, like OpenAICompatibleBackend does."""
+
+    def run_task(self, repo_path, task, feedback):
+        report = super().run_task(repo_path, task, feedback)
+        report["steps"] = 7
+        return report
+
+
+def test_llm_steps_and_backend_duration_are_persisted(repo):
+    runner = ScriptedRunner(_config(repo), StepsBackend(), out=_Sink(), sleep=lambda s: None,
+                            decisions=["APPROVED"])
+    assert runner.run() == "DONE"
+    completed = [e for e in _events(repo) if e["type"] == "TASK_COMPLETED"][0]
+    assert completed["llm_steps"] == 7
+    assert completed["backend_duration_s"] >= 0
+    report = read_json(repo / ".agent" / "local_report.json")
+    assert report["llm_steps"] == 7 and "backend_duration_s" in report

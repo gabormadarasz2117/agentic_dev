@@ -21,8 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from local_agent.workspace import (
+    AGENT_HIDDEN_PATHS,
     WorkspaceError,
     is_forbidden,
+    is_hidden_from_agent,
     list_repo_files,
     normalize_rel,
     resolve_inside,
@@ -146,7 +148,7 @@ SYSTEM_PROMPT = (
     "You are a local coding agent working in a small Python repository. "
     "Implement the given task by editing only the files in the allowed list, using write_file. "
     "Read other files with read_file or list_files when needed. "
-    "Never modify tests/test_acceptance.py, anything under .agent/, local_agent/ or .git/. "
+    "Only files in the allowed list may be changed. Reviewer-owned tests exist but are not available to you. "
     "Before finishing, call run_tests and fix failures in your own changes. "
     "When the task is implemented, call finish with a short summary. "
     "Do not ask questions; act with the tools."
@@ -355,7 +357,8 @@ class OpenAICompatibleBackend(LocalAgentBackend):
     ) -> str:
         try:
             if name == "list_files":
-                return "\n".join(list_repo_files(repo)) or "(no files)"
+                visible = [p for p in list_repo_files(repo) if not is_hidden_from_agent(p)]
+                return "\n".join(visible) or "(no files)"
             if name == "read_file":
                 return self._read_file(repo, _str_arg(args, "path"))
             if name == "write_file":
@@ -367,7 +370,7 @@ class OpenAICompatibleBackend(LocalAgentBackend):
                 )
                 return f"ok: wrote {path}"
             if name == "run_tests":
-                code, output = run_pytest(repo, timeout_s=self.test_timeout_s)
+                code, output = run_pytest(repo, timeout_s=self.test_timeout_s, ignore=AGENT_HIDDEN_PATHS)
                 return f"exit_code={code}\n{tail(output, 3000)}"
             if name == "finish":
                 return "finished"
@@ -377,7 +380,7 @@ class OpenAICompatibleBackend(LocalAgentBackend):
 
     def _read_file(self, repo: Path, path: str) -> str:
         normalized = normalize_rel(path)
-        if normalized.startswith((".git/", ".agent/")):
+        if normalized.startswith((".git/", ".agent/")) or is_hidden_from_agent(normalized):
             return "error: path is not readable by the agent"
         target = resolve_inside(repo, normalized)
         if not target.is_file():

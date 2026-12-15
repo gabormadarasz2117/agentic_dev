@@ -237,7 +237,10 @@ class Runner:
         attempt = self.state["iteration"]
         feedback = self.state.get("feedback")
         before = self._runtime_digests()
+        started = self.clock()
         report = self.backend.run_task(self.root, self.task, feedback)
+        backend_duration_s = round(self.clock() - started, 3)
+        llm_steps = report.get("steps")
         after = self._runtime_digests()
         tampered = sorted(name for name in before if before[name] != after[name])
         if tampered:
@@ -254,6 +257,8 @@ class Runner:
             "attempt": attempt,
             "summary": summary,
             "backend": self.backend.name,
+            "llm_steps": llm_steps,
+            "backend_duration_s": backend_duration_s,
             "changed_files": changed,
             "scope_violations": violations,
             "test_command": TEST_COMMAND,
@@ -266,6 +271,8 @@ class Runner:
             "TASK_COMPLETED",
             attempt=attempt,
             summary=summary,
+            llm_steps=llm_steps,
+            backend_duration_s=backend_duration_s,
             changed_files=changed,
             scope_violations=violations,
             test_command=TEST_COMMAND,

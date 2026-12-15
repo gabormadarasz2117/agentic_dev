@@ -7,6 +7,7 @@ from local_agent.workspace import (
     git_changed_files,
     git_diff_text,
     is_forbidden,
+    is_hidden_from_agent,
     normalize_rel,
     resolve_inside,
     scope_violations,
@@ -105,3 +106,9 @@ def test_git_diff_text_never_reads_through_symlink_outside_repo(tmp_path):
     text = git_diff_text(repo, ["leak.txt"])
     assert "TOP SECRET" not in text
     assert "SKIPPED (outside repository): leak.txt" in text
+
+
+def test_is_hidden_from_agent_normalizes_paths():
+    assert is_hidden_from_agent("tests/test_acceptance.py")
+    assert is_hidden_from_agent("./tests/test_acceptance.py")
+    assert not is_hidden_from_agent("tests/test_text_utils.py")

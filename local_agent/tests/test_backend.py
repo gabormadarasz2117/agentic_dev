@@ -130,6 +130,8 @@ def _backend_for(server):
 
 def test_openai_tool_loop_writes_allowed_file_and_finishes(tmp_path, scripted_server):
     repo = _small_repo(tmp_path)
+    # The agent's own (visible) test file, so run_tests has something to collect (acceptance is hidden, D-027).
+    (repo / "tests" / "test_visible.py").write_text("def test_visible():\n    assert True\n", encoding="utf-8")
     impl = "def normalize_whitespace(text):\n    return ' '.join(text.split())\n"
     scripted_server.responses = [
         _tool("list_files", {}, "c1"),
@@ -206,3 +208,17 @@ def test_build_backend_passes_llm_options():
     assert backend.timeout_s == 500.0
     assert backend.max_tokens == 2048
     assert backend.api_key_env == "STRATA_API_KEY"
+
+
+def test_hidden_acceptance_file_is_invisible_unreadable_and_not_run_for_the_agent(tmp_path):
+    repo = _small_repo(tmp_path)
+    (repo / "tests" / "test_visible.py").write_text("def test_visible():\n    assert True\n", encoding="utf-8")
+    (repo / "tests" / "test_acceptance.py").write_text("def test_hidden():\n    assert False\n", encoding="utf-8")
+    backend = OpenAICompatibleBackend(base_url="http://127.0.0.1:9/v1", model="m")
+    listing = backend._execute_tool(repo, _task(), "list_files", {})
+    assert "test_visible.py" in listing and "test_acceptance" not in listing
+    read = backend._execute_tool(repo, _task(), "read_file", {"path": "./tests/test_acceptance.py"})
+    assert read.startswith("error:")
+    tests_output = backend._execute_tool(repo, _task(), "run_tests", {})
+    assert tests_output.startswith("exit_code=0")
+    assert "test_hidden" not in tests_output
