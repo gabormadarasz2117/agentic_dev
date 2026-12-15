@@ -4,3 +4,4 @@ __pycache__/
 .agent/*
 !.agent/current_task.json
 !.agent/README.md
+.venv/
