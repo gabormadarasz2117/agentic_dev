@@ -72,6 +72,7 @@ class _ScriptedHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(length))
         self.server.requests_seen.append(body)
+        self.server.headers_seen.append(dict(self.headers))
         if self.server.responses:
             payload = self.server.responses.pop(0)
         else:
@@ -112,6 +113,7 @@ def scripted_server():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _ScriptedHandler)
     server.responses = []
     server.requests_seen = []
+    server.headers_seen = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -166,3 +168,41 @@ def test_openai_backend_reports_unreachable_endpoint(tmp_path):
     backend = OpenAICompatibleBackend(base_url="http://127.0.0.1:9/v1", model="m", timeout_s=2)
     with pytest.raises(BackendError, match="LLM request failed"):
         backend.run_task(repo, _task(), None)
+
+
+def test_openai_backend_sends_configured_key_and_token_budget(tmp_path, scripted_server, monkeypatch):
+    repo = _small_repo(tmp_path)
+    monkeypatch.setenv("CUSTOM_KEY_ENV", "secret-token")
+    scripted_server.responses = [_tool("finish", {"summary": "ok"}, "c1")]
+    host, port = scripted_server.server_address
+    backend = OpenAICompatibleBackend(
+        base_url=f"http://{host}:{port}/v1", model="m", api_key_env="CUSTOM_KEY_ENV", max_tokens=321
+    )
+    backend.run_task(repo, _task(), None)
+    assert scripted_server.headers_seen[0]["Authorization"] == "Bearer secret-token"
+    assert scripted_server.requests_seen[0]["max_tokens"] == 321
+
+
+def test_openai_backend_sends_no_auth_header_without_key(tmp_path, scripted_server, monkeypatch):
+    repo = _small_repo(tmp_path)
+    monkeypatch.delenv("CUSTOM_KEY_ENV", raising=False)
+    scripted_server.responses = [_tool("finish", {"summary": "ok"}, "c1")]
+    host, port = scripted_server.server_address
+    backend = OpenAICompatibleBackend(base_url=f"http://{host}:{port}/v1", model="m", api_key_env="CUSTOM_KEY_ENV")
+    backend.run_task(repo, _task(), None)
+    assert "Authorization" not in scripted_server.headers_seen[0]
+
+
+def test_build_backend_passes_llm_options():
+    from argparse import Namespace
+
+    from local_agent.runner import build_backend
+
+    args = Namespace(
+        backend="openai", base_url="http://127.0.0.1:8080/v1", model="m",
+        test_timeout=120.0, llm_timeout=500.0, max_tokens=2048, api_key_env="STRATA_API_KEY",
+    )
+    backend = build_backend(args)
+    assert backend.timeout_s == 500.0
+    assert backend.max_tokens == 2048
+    assert backend.api_key_env == "STRATA_API_KEY"

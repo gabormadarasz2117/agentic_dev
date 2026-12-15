@@ -401,7 +401,10 @@ def build_backend(args: argparse.Namespace) -> LocalAgentBackend:
     return OpenAICompatibleBackend(
         base_url=args.base_url,
         model=args.model,
+        timeout_s=args.llm_timeout,
         test_timeout_s=args.test_timeout,
+        max_tokens=args.max_tokens,
+        api_key_env=args.api_key_env,
     )
 
 
@@ -415,6 +418,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--review-timeout", type=float, default=600.0)
     parser.add_argument("--poll-interval", type=float, default=1.0)
     parser.add_argument("--test-timeout", type=float, default=120.0)
+    parser.add_argument("--llm-timeout", type=float, default=300.0, help="socket timeout per LLM request, seconds")
+    parser.add_argument("--max-tokens", type=int, default=4096, help="generation budget per LLM request")
+    parser.add_argument("--api-key-env", default="LOCAL_LLM_API_KEY", help="env var holding the API key, if the server needs one")
     args = parser.parse_args(argv)
     if args.max_rework < 0:
         parser.error("--max-rework must be >= 0")

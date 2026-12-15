@@ -271,6 +271,8 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         max_steps: int = 15,
         timeout_s: float = 300.0,
         test_timeout_s: float = 120.0,
+        max_tokens: int = 4096,
+        api_key_env: str = API_KEY_ENV,
     ) -> None:
         parsed = urllib.parse.urlparse(base_url)
         if parsed.scheme not in ("http", "https") or parsed.hostname not in LOCAL_HOSTS:
@@ -279,11 +281,15 @@ class OpenAICompatibleBackend(LocalAgentBackend):
             )
         if max_steps < 1:
             raise BackendError("max_steps must be at least 1")
+        if max_tokens < 1:
+            raise BackendError("max_tokens must be at least 1")
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.max_steps = max_steps
         self.timeout_s = timeout_s
         self.test_timeout_s = test_timeout_s
+        self.max_tokens = max_tokens  # per-request generation budget (docs/DECISIONS.md D-026)
+        self.api_key_env = api_key_env
 
     def run_task(
         self, repo: Path, task: dict[str, Any], feedback: dict[str, Any] | None
@@ -328,10 +334,11 @@ class OpenAICompatibleBackend(LocalAgentBackend):
                 "tools": TOOLS,
                 "tool_choice": "auto",
                 "temperature": 0,
+                "max_tokens": self.max_tokens,
             }
         ).encode("utf-8")
         headers = {"Content-Type": "application/json"}
-        api_key = os.environ.get(API_KEY_ENV)
+        api_key = os.environ.get(self.api_key_env)
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         request = urllib.request.Request(
