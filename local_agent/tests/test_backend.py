@@ -125,7 +125,7 @@ def scripted_server():
 
 def _backend_for(server):
     host, port = server.server_address
-    return OpenAICompatibleBackend(base_url=f"http://{host}:{port}/v1", model="test-model", max_steps=8)
+    return OpenAICompatibleBackend(base_url=f"http://{host}:{port}/v1", model="test-model", max_steps=8, sandbox="host")
 
 
 def test_openai_tool_loop_writes_allowed_file_and_finishes(tmp_path, scripted_server):
@@ -202,19 +202,20 @@ def test_build_backend_passes_llm_options():
 
     args = Namespace(
         backend="openai", base_url="http://127.0.0.1:8080/v1", model="m",
-        test_timeout=120.0, llm_timeout=500.0, max_tokens=2048, api_key_env="STRATA_API_KEY",
+        test_timeout=120.0, llm_timeout=500.0, max_tokens=2048, api_key_env="STRATA_API_KEY", sandbox="host",
     )
     backend = build_backend(args)
     assert backend.timeout_s == 500.0
     assert backend.max_tokens == 2048
     assert backend.api_key_env == "STRATA_API_KEY"
+    assert backend.sandbox == "host"
 
 
 def test_hidden_acceptance_file_is_invisible_unreadable_and_not_run_for_the_agent(tmp_path):
     repo = _small_repo(tmp_path)
     (repo / "tests" / "test_visible.py").write_text("def test_visible():\n    assert True\n", encoding="utf-8")
     (repo / "tests" / "test_acceptance.py").write_text("def test_hidden():\n    assert False\n", encoding="utf-8")
-    backend = OpenAICompatibleBackend(base_url="http://127.0.0.1:9/v1", model="m")
+    backend = OpenAICompatibleBackend(base_url="http://127.0.0.1:9/v1", model="m", sandbox="host")
     listing = backend._execute_tool(repo, _task(), "list_files", {})
     assert "test_visible.py" in listing and "test_acceptance" not in listing
     read = backend._execute_tool(repo, _task(), "read_file", {"path": "./tests/test_acceptance.py"})

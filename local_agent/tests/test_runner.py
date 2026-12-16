@@ -39,7 +39,7 @@ class ScriptedRunner(Runner):
 
 
 def _config(repo, **overrides):
-    values = dict(repo_root=repo, review_timeout_s=0.0, poll_interval_s=0.0, test_timeout_s=120.0, max_rework_iterations=3)
+    values = dict(repo_root=repo, review_timeout_s=0.0, poll_interval_s=0.0, test_timeout_s=120.0, max_rework_iterations=3, sandbox="host")
     values.update(overrides)
     return RunnerConfig(**values)
 

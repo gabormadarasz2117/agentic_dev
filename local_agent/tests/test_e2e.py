@@ -10,17 +10,21 @@ import sys
 import threading
 from pathlib import Path
 
+import pytest
+
 from local_agent.protocol import EVENT_PREFIX, atomic_write_json, read_json
 from local_agent.tests.support import PROJECT_ROOT, make_review, make_task_repo, scripted_decision
 from local_agent.evidence import collect_evidence
+from local_agent.sandbox import sandbox_available
 from local_agent.workspace import git_changed_files, run_pytest
 
 
-def run_scripted_cycle(repo: Path, timeout_s: float = 300.0):
+def run_scripted_cycle(repo: Path, sandbox: str = "host", timeout_s: float = 300.0):
     cmd = [
         sys.executable, "-m", "local_agent.runner",
         "--repo", str(repo), "--backend", "mock",
         "--poll-interval", "0.05", "--review-timeout", "60", "--test-timeout", "120",
+        "--sandbox", sandbox,
     ]
     proc = subprocess.Popen(
         cmd, cwd=PROJECT_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -37,7 +41,7 @@ def run_scripted_cycle(repo: Path, timeout_s: float = 300.0):
             events.append(event)
             if event["type"] == "WAITING_FOR_REVIEW":
                 task = read_json(repo / ".agent" / "current_task.json")
-                evidence = collect_evidence(repo, task)
+                evidence = collect_evidence(repo, task, sandbox=sandbox)
                 decision, findings = scripted_decision(evidence)
                 review = make_review(task["run_id"], task["task_id"], event["attempt"], decision, findings)
                 atomic_write_json(repo / ".agent" / "claude_review.json", review)
@@ -50,9 +54,16 @@ def run_scripted_cycle(repo: Path, timeout_s: float = 300.0):
     return code, events, reviews
 
 
-def test_full_review_cycle_ends_done(tmp_path):
+@pytest.mark.parametrize(
+    "sandbox",
+    [
+        "host",
+        pytest.param("docker", marks=pytest.mark.skipif(not sandbox_available(), reason="docker sandbox unavailable")),
+    ],
+)
+def test_full_review_cycle_ends_done(tmp_path, sandbox):
     repo = make_task_repo(tmp_path / "repo")
-    code, events, reviews = run_scripted_cycle(repo)
+    code, events, reviews = run_scripted_cycle(repo, sandbox=sandbox)
 
     # Exit code and final event.
     assert code == 0
@@ -85,7 +96,7 @@ def test_evidence_reports_scope_violation_for_out_of_scope_edit(tmp_path):
     repo = make_task_repo(tmp_path / "repo")
     (repo / "README.md").write_text("changed by agent\n", encoding="utf-8")
     task = read_json(repo / ".agent" / "current_task.json")
-    evidence = collect_evidence(repo, task)
+    evidence = collect_evidence(repo, task, sandbox="host")
     assert evidence["scope_violations"] == ["README.md"]
     decision, findings = scripted_decision(evidence)
     assert decision == "CHANGES_REQUESTED"

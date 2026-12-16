@@ -28,9 +28,9 @@ from local_agent.workspace import (
     list_repo_files,
     normalize_rel,
     resolve_inside,
-    run_pytest,
     tail,
 )
+from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MAX_READ_CHARS = 20000
@@ -275,6 +275,7 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         test_timeout_s: float = 120.0,
         max_tokens: int = 4096,
         api_key_env: str = API_KEY_ENV,
+        sandbox: str = "docker",
     ) -> None:
         parsed = urllib.parse.urlparse(base_url)
         if parsed.scheme not in ("http", "https") or parsed.hostname not in LOCAL_HOSTS:
@@ -285,6 +286,8 @@ class OpenAICompatibleBackend(LocalAgentBackend):
             raise BackendError("max_steps must be at least 1")
         if max_tokens < 1:
             raise BackendError("max_tokens must be at least 1")
+        if sandbox not in SANDBOX_MODES:
+            raise BackendError(f"sandbox must be one of {SANDBOX_MODES}")
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.max_steps = max_steps
@@ -292,6 +295,7 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         self.test_timeout_s = test_timeout_s
         self.max_tokens = max_tokens  # per-request generation budget (docs/DECISIONS.md D-026)
         self.api_key_env = api_key_env
+        self.sandbox = sandbox  # where the agent's run_tests executes (D-032)
 
     def run_task(
         self, repo: Path, task: dict[str, Any], feedback: dict[str, Any] | None
@@ -370,7 +374,9 @@ class OpenAICompatibleBackend(LocalAgentBackend):
                 )
                 return f"ok: wrote {path}"
             if name == "run_tests":
-                code, output = run_pytest(repo, timeout_s=self.test_timeout_s, ignore=AGENT_HIDDEN_PATHS)
+                code, output = run_sandboxed_pytest(
+                    repo, mode=self.sandbox, timeout_s=self.test_timeout_s, ignore=AGENT_HIDDEN_PATHS
+                )
                 return f"exit_code={code}\n{tail(output, 3000)}"
             if name == "finish":
                 return "finished"

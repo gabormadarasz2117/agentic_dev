@@ -56,10 +56,10 @@ from local_agent.workspace import (
     is_forbidden,
     normalize_rel,
     resolve_inside,
-    run_pytest,
     scope_violations,
     tail,
 )
+from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
 
 TEST_COMMAND = "python -m pytest -q"
 REQUIRED_TASK_KEYS = ("run_id", "task_id", "title", "task_file", "allowed_paths")
@@ -82,6 +82,7 @@ class RunnerConfig:
     poll_interval_s: float = 1.0
     test_timeout_s: float = 120.0
     max_rework_iterations: int = 3
+    sandbox: str = "docker"  # where gate and attempt test runs execute (D-032)
 
 
 class Runner:
@@ -248,7 +249,9 @@ class Runner:
             raise RuntimeTamperError(f"runtime files modified during attempt {attempt}: {tampered}")
         changed = git_changed_files(self.root)
         violations = scope_violations(changed, self.task["allowed_paths"])
-        exit_code, output = run_pytest(self.root, timeout_s=self.config.test_timeout_s)
+        exit_code, output = run_sandboxed_pytest(
+            self.root, mode=self.config.sandbox, timeout_s=self.config.test_timeout_s
+        )
         summary = str(report.get("summary", "")).strip() or "(no summary)"
         local_report = {
             "schema_version": 1,
@@ -412,6 +415,7 @@ def build_backend(args: argparse.Namespace) -> LocalAgentBackend:
         test_timeout_s=args.test_timeout,
         max_tokens=args.max_tokens,
         api_key_env=args.api_key_env,
+        sandbox=args.sandbox,
     )
 
 
@@ -428,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--llm-timeout", type=float, default=300.0, help="socket timeout per LLM request, seconds")
     parser.add_argument("--max-tokens", type=int, default=4096, help="generation budget per LLM request")
     parser.add_argument("--api-key-env", default="LOCAL_LLM_API_KEY", help="env var holding the API key, if the server needs one")
+    parser.add_argument("--sandbox", choices=SANDBOX_MODES, default="docker", help="run tests in the docker sandbox (default) or on the host")
     args = parser.parse_args(argv)
     if args.max_rework < 0:
         parser.error("--max-rework must be >= 0")
@@ -437,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
         poll_interval_s=args.poll_interval,
         test_timeout_s=args.test_timeout,
         max_rework_iterations=args.max_rework,
+        sandbox=args.sandbox,
     )
     try:
         runner = Runner(config, build_backend(args))

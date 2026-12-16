@@ -23,22 +23,22 @@ from local_agent.workspace import (
     git_changed_files,
     git_diff_check,
     git_diff_text,
-    run_pytest,
     scope_violations,
     tail,
 )
+from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
 
 ACCEPTANCE_TARGETS = ["tests/test_acceptance.py"]
 
 
-def collect_evidence(repo: Path, task: dict[str, Any]) -> dict[str, Any]:
+def collect_evidence(repo: Path, task: dict[str, Any], sandbox: str = "docker") -> dict[str, Any]:
     """Gather all review evidence for the current repository state."""
     repo = Path(repo).resolve()
     changed = git_changed_files(repo)
     violations = scope_violations(changed, task["allowed_paths"])
     diff_ok, diff_output = git_diff_check(repo)
-    acc_code, acc_output = run_pytest(repo, ACCEPTANCE_TARGETS)
-    full_code, full_output = run_pytest(repo)
+    acc_code, acc_output = run_sandboxed_pytest(repo, mode=sandbox, targets=ACCEPTANCE_TARGETS)
+    full_code, full_output = run_sandboxed_pytest(repo, mode=sandbox)
     return {
         "schema_version": 1,
         "run_id": task["run_id"],
@@ -65,10 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=".")
     parser.add_argument("--task-file", default=".agent/current_task.json")
     parser.add_argument("--out", default=None, help="write the JSON here instead of stdout")
+    parser.add_argument("--sandbox", choices=SANDBOX_MODES, default="docker")
     args = parser.parse_args(argv)
     try:
         task = read_json(Path(args.repo) / args.task_file)
-        evidence = collect_evidence(Path(args.repo), task)
+        evidence = collect_evidence(Path(args.repo), task, sandbox=args.sandbox)
     except (OSError, ValueError, WorkspaceError) as exc:
         print(f"evidence error: {exc}", file=sys.stderr)
         return 2
