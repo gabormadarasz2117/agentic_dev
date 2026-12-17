@@ -72,3 +72,12 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
 - **Klón:** `agentic-dev-poc-p5` (commit `37a2bde`). **Backend:** mock (determinisztikus, a folytatás mechanizmusa backend-független).
 - **Igazolt:** megszakítás `WAITING_FOR_REVIEW` állapotban (SIGINT, a Ctrl+C megfelelője), állapot a megszakítás után `WAITING_FOR_REVIEW`, az újraindítás ugyanazzal a paranccsal a `WAITING_FOR_REVIEW` eseményt `resumed: true` jelöléssel, `event_id` 5-tel folytatja. Ezután a CHANGES_REQUESTED → REWORK → APPROVED → DONE végigfut (`event_id` 5–11).
 - **Még nyitott:** a valódi P5 a Claude Desktop bezárásával (a DC-ből indított runner túléli-e az alkalmazás bezárását), és a `RUNNING` állapotban történő megszakítás a valódi modellel (a `REWORK_REQUESTED` állapot átmeneti, gyakorlatban a RUNNING állapot a releváns).
+
+## P5 – valódi futás a felhasználó gépén (2026-12-17, mock backend, Ctrl+C)
+- **Klón:** `agentic-dev-poc-p5`. Futás: `poc-20261214-001`, TASK-001.
+- **Igazolt:**
+  - Ctrl+C `WAITING_FOR_REVIEW` állapotban (event 4): a folyamat leállt, az állapot megmaradt.
+  - Első újraindítás (event 5): `WAITING_FOR_REVIEW`, `resumed: true`, a feladat nem indult újra. A review-fájl még nem volt kész, és ebben a futásban nem jött további esemény, a folyamat a várakozás alatt leállt (ok nem ismert, valószínűleg második megszakítás).
+  - Második újraindítás (event 6): `WAITING_FOR_REVIEW`, `resumed: true`, majd a meglévő `CHANGES_REQUESTED` review feldolgozódott (7), rework (8), második kör (9), újra várakozás (10), `APPROVED` (11), `RUN_COMPLETED` `DONE` (12).
+- **Megfigyelés:** a Ctrl+C után a `KeyboardInterrupt` traceback jelenik meg. Az állapot ettől nem sérül, de a kimenet zavaró. Kezelése javasolt.
+- **Még nyitott:** a Claude Desktop bezárásának hatása a DC-ből indított runnerre, és a megszakítás `RUNNING` állapotban a valódi modellel.
