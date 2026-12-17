@@ -32,6 +32,7 @@ def normalize_whitespace(text: str) -> str:
 
 _RUNTIME_IGNORE = shutil.ignore_patterns(
     ".git",
+    ".venv",
     "__pycache__",
     ".pytest_cache",
     "state.json",

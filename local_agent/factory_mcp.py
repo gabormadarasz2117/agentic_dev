@@ -14,6 +14,7 @@ serialized by a lock. Diagnostics go to stderr and .agent/logs/factory.log.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import threading
@@ -23,7 +24,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
-from local_agent.protocol import STATUS_WAITING, ProtocolError, load_state
+from local_agent.evidence import collect_evidence
+from local_agent.protocol import STATUS_WAITING, ProtocolError, atomic_write_json, load_state, read_json, validate_review
 from local_agent.workspace import WorkspaceError, normalize_rel, resolve_inside
 
 SERVER_INFO = {"name": "factory", "version": "0.1.0"}
@@ -35,6 +37,10 @@ POOL_WORKERS = 4
 STATE_PATH = ".agent/state.json"
 EVENTS_PATH = ".agent/events.jsonl"
 LOG_PATH = ".agent/logs/factory.log"
+EVIDENCE_PATH = ".agent/review_evidence.json"
+EVIDENCE_MARKS_PATH = ".agent/factory/evidence_marks.json"
+REVIEW_PATH = ".agent/claude_review.json"
+TASK_PATH = ".agent/current_task.json"
 
 
 class FactoryError(RuntimeError):
@@ -60,11 +66,13 @@ def utc_stamp() -> str:
 class Factory:
     """Read-only operations on one repository. All state lives on disk."""
 
-    def __init__(self, repo: Path, poll_interval_s: float = POLL_INTERVAL_S) -> None:
+    def __init__(self, repo: Path, poll_interval_s: float = POLL_INTERVAL_S, sandbox: str = "docker") -> None:
         self.repo = Path(repo).resolve()
         if not self.repo.is_dir():
             raise FactoryError(f"repository not found: {repo}")
         self.poll_interval_s = poll_interval_s
+        self.sandbox = sandbox  # where the review evidence tests run (D-032)
+        self._lock = threading.Lock()  # serializes evidence and review writes
 
     def log(self, message: str) -> None:
         line = f"{utc_stamp()} {message}"
@@ -143,6 +151,126 @@ class Factory:
         text = target.read_text(encoding="utf-8", errors="replace")
         return {"path": rel, "content": text[:limit], "truncated": len(text) > limit, "size_chars": len(text)}
 
+    def _state(self) -> dict[str, Any]:
+        try:
+            state = load_state(self.repo / STATE_PATH)
+        except ProtocolError as exc:
+            raise FactoryError(f"state file is invalid: {exc}") from exc
+        if state is None:
+            raise FactoryError("no run has started in this repository")
+        return state
+
+    def _task(self) -> dict[str, Any]:
+        try:
+            task = read_json(self.repo / TASK_PATH)
+        except (OSError, ValueError) as exc:
+            raise FactoryError(f"task file is unreadable: {exc}") from exc
+        if not isinstance(task, dict) or "allowed_paths" not in task:
+            raise FactoryError("task file is invalid")
+        return task
+
+    def _marks(self) -> list[dict[str, Any]]:
+        path = self.repo / EVIDENCE_MARKS_PATH
+        if not path.exists():
+            return []
+        try:
+            marks = read_json(path)
+        except (OSError, ValueError) as exc:
+            raise FactoryError(f"evidence record is unreadable: {exc}") from exc
+        return marks if isinstance(marks, list) else []
+
+    def evidence(self, task_id: Any) -> dict[str, Any]:
+        if not isinstance(task_id, str) or not task_id:
+            raise FactoryError("task_id must be a non-empty string")
+        with self._lock:
+            state = self._state()
+            if state["status"] != STATUS_WAITING:
+                raise FactoryError(f"no attempt is waiting for review (status {state['status']})")
+            if task_id != state["current_task_id"]:
+                raise FactoryError("task_id does not match the current task")
+            try:
+                evidence = collect_evidence(self.repo, self._task(), sandbox=self.sandbox)
+            except (WorkspaceError, OSError) as exc:
+                raise FactoryError(f"evidence failed: {exc}") from exc
+            gate = gate_summary(evidence)
+            digest = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode("utf-8")).hexdigest()
+            atomic_write_json(self.repo / EVIDENCE_PATH, evidence)
+            marks = [m for m in self._marks()
+                     if not (m.get("iteration") == state["iteration"] and m.get("run_id") == state["run_id"])]
+            marks.append({
+                "run_id": state["run_id"], "task_id": task_id, "iteration": state["iteration"],
+                "gate_green": gate["green"], "gate_failures": gate["failures"],
+                "digest": digest, "computed_at": utc_stamp(),
+            })
+            atomic_write_json(self.repo / EVIDENCE_MARKS_PATH, marks)
+            self.log(f"evidence {task_id} iteration {state['iteration']} gate_green={gate['green']}")
+            return {
+                "task_id": task_id,
+                "iteration": state["iteration"],
+                "gate_green": gate["green"],
+                "gate_failures": gate["failures"],
+                "changed_files": evidence["changed_files"],
+                "scope_violations": evidence["scope_violations"],
+                "diff_check_ok": evidence["diff_check"]["ok"],
+                "acceptance": {"exit_code": evidence["acceptance_tests"]["exit_code"],
+                               "failed": evidence["acceptance_tests"]["failed"]},
+                "full_test_suite": {"exit_code": evidence["full_test_suite"]["exit_code"],
+                                    "failed": evidence["full_test_suite"]["failed"]},
+                "diff": evidence["diff"],
+                "evidence_file": EVIDENCE_PATH,
+            }
+
+    def submit_review(self, review: Any) -> dict[str, Any]:
+        with self._lock:
+            state = self._state()
+            reason = self._review_problem(state, review)
+            if reason is not None:
+                self.log(f"review rejected: {reason}")
+                return {"accepted": False, "reason": reason}
+            atomic_write_json(self.repo / REVIEW_PATH, review)
+            self.log(f"review accepted: {review['review_id']} {review['decision']} iteration {review['iteration']}")
+            return {"accepted": True, "review_id": review["review_id"], "decision": review["decision"],
+                    "reason": "written; the runner processes it on its next poll"}
+
+    def _review_problem(self, state: dict[str, Any], review: Any) -> str | None:
+        if not isinstance(review, dict):
+            return "review must be a JSON object"
+        try:
+            validate_review(review)
+        except ProtocolError as exc:
+            return f"schema: {exc}"
+        if state["status"] != STATUS_WAITING:
+            return f"status is {state['status']}, not WAITING_FOR_REVIEW"
+        if review["run_id"] != state["run_id"] or review["task_id"] != state["current_task_id"]:
+            return "run_id or task_id does not match the current run"
+        if review["iteration"] != state["iteration"]:
+            return f"iteration {review['iteration']} does not match the current attempt {state['iteration']}"
+        if review["review_id"] in state.get("processed_review_ids", []):
+            return f"review_id {review['review_id']} was already processed"
+        mark = next((m for m in self._marks()
+                     if m.get("iteration") == state["iteration"] and m.get("run_id") == state["run_id"]), None)
+        if mark is None:
+            return "no evidence for this attempt; call get_evidence first"
+        if review["decision"] == "APPROVED" and not mark.get("gate_green"):
+            return "APPROVED is refused: the evidence gate is red (" + "; ".join(mark.get("gate_failures", [])) + ")"
+        return None
+
+
+def gate_summary(evidence: dict[str, Any]) -> dict[str, Any]:
+    """The objective APPROVED gate (D-035): acceptance and full suite green, scope clean, diff check clean."""
+    failures: list[str] = []
+    if evidence["scope_violations"]:
+        failures.append(f"scope violations: {evidence['scope_violations']}")
+    if not evidence["diff_check"]["ok"]:
+        failures.append("git diff --check reports errors")
+    acceptance = evidence["acceptance_tests"]
+    if acceptance["exit_code"] != 0 or acceptance["failed"]:
+        failures.append("acceptance tests fail")
+    full = evidence["full_test_suite"]
+    if full["exit_code"] != 0 or full["failed"]:
+        failures.append("full test suite fails")
+    return {"green": not failures, "failures": failures}
+
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -176,6 +304,16 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "get_evidence",
+        "description": "Runs the review evidence for the attempt waiting for review: acceptance and full tests in the docker sandbox, diff and scope. Required before submit_review.",
+        "inputSchema": {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"], "additionalProperties": False},
+    },
+    {
+        "name": "submit_review",
+        "description": "Submits the decision for the attempt waiting for review. Validated: schema, state, iteration, evidence and the APPROVED gate. Returns accepted true or false with the reason.",
+        "inputSchema": {"type": "object", "properties": {"review": {"type": "object"}}, "required": ["review"], "additionalProperties": False},
+    },
 ]
 
 
@@ -192,6 +330,10 @@ def call_tool(factory: Factory, name: Any, args: dict[str, Any]) -> dict[str, An
         if isinstance(max_chars, bool) or not isinstance(max_chars, int):
             raise FactoryError("max_chars must be an integer")
         return factory.read_file(path, max_chars)
+    if name == "get_evidence":
+        return factory.evidence(args.get("task_id"))
+    if name == "submit_review":
+        return factory.submit_review(args.get("review"))
     raise FactoryError(f"unknown tool: {name}")
 
 
