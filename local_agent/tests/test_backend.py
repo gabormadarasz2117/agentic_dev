@@ -203,12 +203,14 @@ def test_build_backend_passes_llm_options():
     args = Namespace(
         backend="openai", base_url="http://127.0.0.1:8080/v1", model="m",
         test_timeout=120.0, llm_timeout=500.0, max_tokens=2048, api_key_env="STRATA_API_KEY", sandbox="host",
+        max_steps=20,
     )
     backend = build_backend(args)
     assert backend.timeout_s == 500.0
     assert backend.max_tokens == 2048
     assert backend.api_key_env == "STRATA_API_KEY"
     assert backend.sandbox == "host"
+    assert backend.max_steps == 20
 
 
 def test_hidden_acceptance_file_is_invisible_unreadable_and_not_run_for_the_agent(tmp_path):

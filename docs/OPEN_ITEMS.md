@@ -29,3 +29,28 @@ python3 -m venv .venv && source .venv/bin/activate && pip install pytest
 python -m pytest local_agent/tests -q       # 73 zöld teszt várható
 python -m local_agent.runner --repo . --backend mock   # reviewer nélkül BLOCKED (timeout) várható
 ```
+
+
+## Frissítés – P0 lezárva
+A P0 (Desktop Commander képességellenőrzés) elvégezve. Eredmény, megfigyelések és a takarítási parancsok: `PHASE0_REPORT.md`. A P0 sorában szereplő feladat teljesült; a P3-hoz kapcsolódó két kérdés (hosszú timeout-os várakozás, polling-költség) nyitva maradt.
+
+
+## Frissítés – P3 mérés elvégezve
+A P3 mérés lefutott: a teljes review-ciklus Desktop Commanderen keresztül, valódi reviewer-döntésekkel, `DONE` eredménnyel. A részletek és a számok: `P3_REPORT.md`.
+Még nyitott: a tokenköltség pontos mérése, a hosszú (több rework körös) futás költsége, a valódi LLM (P4), a megszakítás (P5) és a shell-szűkítés (P6).
+
+
+## Frissítés – P4 lefutott
+A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ciklust, `DONE` eredménnyel, rework nélkül. A részletek: `P4_REPORT.md`. Nyitva: a hibás-javítás (rework) kör valódi modellel, a lépésszám-naplózás (D-029), az acceptance-tesztek láthatósága (D-027), és a nehezebb feladatok.
+
+## Frissítés – TASK-005 és lépéslimit (tesztlefedettség-ellenőrzés)
+- **Új nyitott pont – `max_steps` nem állítható:** az `OpenAICompatibleBackend` alapértéke 15, és a `build_backend` nem adja át CLI-ről. A TASK-005 első próbálkozása ezen bukott el (`no finish call within 15 steps`), miközben a kód helyes volt. Döntendő: CLI-opció (`--max-steps`), és az, hogy a lépésszám-limit a finish-hiányt vagy a valódi hibát jelezze.
+- **Új nyitott pont – reviewer tesztellenőrzés:** D-037 szerint a reviewer ellenőrzi a modell saját tesztjeinek lefedettségét és elvárásait. A TASK-005 futásban ez egy hibás elvárást talált (lásd `FUNCTIONAL_REWORK_ATTEMPTS.md`).
+- **Még nyitott:** a funkcionális rework-kör valódi modellel; a TASK-005 újrafuttatása a lépéslimit javítása után.
+
+## Frissítés – lépéslimit lezárva, funkcionális rework igazolva (TASK-005)
+- **Lezárva – `max_steps` nem állítható:** D-038 szerint a `--max-steps` CLI-opció elkészült. A TASK-005 második futása 40 lépés limittel lefutott (19 lépés használatával).
+- **Lezárva – funkcionális rework valódi modellel:** a TASK-005 első körben funkcionális (teljesítmény) hibát adott, a reviewer `CHANGES_REQUESTED`-del visszaküldte, a második körben a modell javított, és `DONE` lett. Részletek: `FUNCTIONAL_REWORK_ATTEMPTS.md`.
+- **Lezárva – reviewer tesztellenőrzés (D-037):** a TASK-005 futásban a reviewer két teljesítmény-tesztet talált, amelyek a modell saját suite-jában bukták, és a riport egy mérés nélküli állítását is megjelölte.
+- **Új nyitott pont – reviewer határidő:** a TASK-005 első körének döntése 45 perccel a befejezés után érkezett. Javasolt szabály: a reviewer a bizonyíték ellenőrzése után azonnal írja ki a döntést (D-031 tanulsága ismét érvényes).
+- **Új nyitott pont – harness módosítások commitálása:** a `runner.py` és a `test_backend.py` változásai a fő repóban még commitolatlanok.

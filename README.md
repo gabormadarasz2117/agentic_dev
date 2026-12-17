@@ -111,6 +111,7 @@ Szabályok:
   (`critical`/`major`/`minor`), `file`, `finding`, `required_action` mezővel.
 - `APPROVED` nem tartalmazhat `critical` vagy `major` findingot.
 - A reviewer nem szerkesztheti a `state.json`-t és az `events.jsonl`-t.
+- Az észrevételek a `task.md` specifikációjára hivatkozzanak, ne a rejtett tesztek belső részleteire (D-027): a `tests/test_acceptance.py` tartalma nem látható az agent számára, és a findingek szövegében sem szabad kiszivárogtatni.
 
 ## Eseménytípusok
 

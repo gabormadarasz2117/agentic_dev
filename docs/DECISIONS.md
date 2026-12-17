@@ -180,3 +180,137 @@ kezeli.
 - **Megosztott állapot DB-ben** – elvetve; a fájlalapú állapot átlátható és egyszerűen
   ellenőrizhető a PoC-ban.
 - **Felhő-LLM a helyi agentnek** – elvetve (D-008, localhost-only).
+
+---
+
+## D-020 – Fájleszközök és a repo elhelyezése
+**Státusz:** Elfogadva (Phase 0 felfedezés)
+**Döntés:** A PoC repónak a Desktop Commander fájleszközeinek engedélyezett mappáján belül kell lennie (`<munkakönyvtár>` alatt). A `/tmp` alatti repo nem olvasható/írható a reviewer fájleszközeivel.
+**Indok:** Phase 0, F-P0-2. A reviewer-oldali `read_file` és `write_file` ellenőrzött könyvtárakra korlátozott.
+
+## D-021 – Eseményolvasás a reviewer oldalán
+**Státusz:** Elfogadva (Phase 0 felfedezés)
+**Döntés:** A reviewer az eseményeket `event_id` szerint deduplikálja. A `read_process_output` olvasási pozícióját nem használja állapotként.
+**Indok:** Phase 0, F-P0-1. Az `offset=0` olvasás újra visszaadta a start kimenetében már látott eseményeket.
+
+## D-022 – Phase 0 gyakorlati futtatása
+**Státusz:** Elfogadva
+**Döntés:** A Phase 0 ellenőrzéseit egy klónon végeztem (`agentic-dev-poc-dc0`), a munkapéldány érintetlen maradt. A reviewer szerepét ez a munkamenet töltötte be, valódi döntésekkel (nem szabályalapú szimulációval). Az ellenőrzések részletei: `PHASE0_REPORT.md`.
+**Következmény:** A P3 első valós próbálkozása megtörtént, de a polling-költség és a hosszú timeout-os várakozás még nincs mérve.
+
+---
+
+## D-023 – Az események forrása: events.jsonl
+**Státusz:** Elfogadva (P3 mérés alapján)
+**Döntés:** A reviewer az állapotot és az eseményeket az `events.jsonl`-ből olvassa. A DC-stream csak értesítés arra, hogy érdemes olvasni.
+**Indok:** P3, F-P3-2. Egy inkrementális DC-olvasás kihagyott egy eseményt (`REVIEW_RECEIVED`), miközben a napló teljes volt.
+
+## D-024 – Várakozás blokkoló olvasással
+**Státusz:** Elfogadva (P3 mérés alapján)
+**Döntés:** A reviewer a várt eseményre `read_process_output` hívással vár hosszú `timeout_ms`-sel. Ha a várt esemény nincs a visszakapott sorok között, ciklust ír.
+**Indok:** P3, mérés 1 és F-P3-1. Új kimenetre a DC korán visszatér (18 s a 120 s-ből).
+
+## D-025 – Evidence-first reviewer-munkamenet
+**Státusz:** Elfogadva (P3 mérés alapján)
+**Döntés:** A reviewer először az evidence-t olvassa, és a diff alapján dönt. A forrásfájlokat csak akkor olvassa külön, ha a diff nem elég.
+**Indok:** P3 mérés 2: az evidence tartalmazza a diffet, így a kör 3 DC-hívásra szűkíthető. A 2. körben a külön olvasások 2 hívást adtak és ~1,1 KB kimenetet.
+
+---
+
+## D-026 – LLM-paraméterek (P4)
+**Státusz:** Elfogadva (commit `c7930b8`)
+**Döntés:** Az OpenAI-kompatibilis adapter három új beállítást kap: `--llm-timeout` (alapértelmezés 300 s, a P4 futásban 500 s), `--max-tokens` (alapértelmezés 4096, kérésenkénti generálási keret) és `--api-key-env` (alapértelmezés `LOCAL_LLM_API_KEY`). A kulcs csak környezeti változóból jön, kódba nem kerül.
+**Indok:** A helyi endpoint lassú lehet, és egy gondolkodó modell korlátlanul generálhat. A 300 s-os alapérték és a korlátlan generálás nem felelt meg. A P4 futás ezt igazolta: 7 perces próbálkozás, sikeres befejezés.
+**Tesztelve:** `test_openai_backend_sends_configured_key_and_token_budget`, `test_openai_backend_sends_no_auth_header_without_key`, `test_build_backend_passes_llm_options`.
+
+## D-027 – Acceptance-tesztek láthatósága az agent számára
+**Státusz:** Lezárva (commit `67ab03c`)
+**Probléma:** Az agent olvashatta a `tests/test_acceptance.py`-t, így az eredmény torzulhatott (tesztre tanítás).
+**Megvalósítás:** A `workspace.AGENT_HIDDEN_PATHS` listán lévő fájl a backend eszközeiben rejtett: a `list_files` nem listázza, a `read_file` hibát ad, a `run_tests` a pytestet `--ignore`-ral futtatja. A runner review-futása (`_attempt`, `evidence`) továbbra is teljes suite-ot futtat, így a reviewer látja az acceptance-eredményt.
+**Tesztelve:** `test_hidden_acceptance_file_is_invisible_unreadable_and_not_run_for_the_agent`, `test_is_hidden_from_agent_normalizes_paths`; valódi futás (`agentic-dev-poc-p6`): DONE. Az eszközhívások nincsenek naplózva, ezért a rejtés valódi modellnél közvetlenül nem igazolt; a modell tesztjei a `task.md` példáit használják, erre van közvetett jel, bizonyíték nincs.
+**Korlát (fontos):** Ez *véletlen* hozzáférést akadályoz meg, nem támadót. A `run_tests` tetszőleges Python-kódot futtat (R2), így egy szándékos agent a teszt-kódjában beolvashatja a fájlt. Ez a PoC fenyegetésmodelljén belül elfogadott, és a futtatási környezet elkülönítésével kezelendő.
+
+
+## D-028 – Hosszú várakozás a Desktop Commanderben
+**Státusz:** Elfogadva (P3 és P4 megfigyelés)
+**Döntés:** A blokkoló `read_process_output` hívásokat legfeljebb ~230 s-os részekben kell kérni. A DC tool-hívás ~4 perc után időtúllépéssel tér vissza, a magasabb `timeout_ms` ettől függetlenül nem működik.
+**Következmény:** Hosszú LLM-lépésnél a reviewer ciklust ír, és közben a naplóból ellenőriz.
+
+## D-029 – A lépésszám és a backend-időtartam perzisztálása
+**Státusz:** Lezárva (commit `67ab03c`)
+**Probléma:** A backend visszaadta a `steps` értékét, de a runner nem mentette el.
+**Megvalósítás:** A `_attempt` méri a backend futásának idejét (`backend_duration_s`), és a `llm_steps`-t a `local_report.json`-ba és a `TASK_COMPLETED` eseménybe írja. A mock backend nem ad lépésszámot, ott `null` szerepel.
+**Tesztelve:** `test_llm_steps_and_backend_duration_are_persisted`; valódi futás (`agentic-dev-poc-p6`): `llm_steps: 5`, `backend_duration_s: 33.54`, mindkét helyen egyezően.
+
+
+---
+
+## D-030 – Rework-minősítés tesztlefedettséggel (P4b)
+**Státusz:** Elfogadva
+**Döntés:** A valódi rework-kört kiváltó észrevétel lehet tesztlefedettségi hiány is (minor besorolással), ha a funkcionális hiba nem áll fenn. Ezt a jegyzőkönyv külön jelöli.
+**Indok:** A P4 első próbálkozása funkcionálisan helyes volt, így rework-hoz más alap nem volt. A specifikációból következő lefedettségi hiány valódi, ellenőrizhető észrevétel, és a visszacsatolási ciklust tesztelhetővé teszi.
+**Korlát:** Ez nem helyettesíti a funkcionális hiba → javítás mérését (ahhoz olyan feladat kell, ahol a modell tévedni fog).
+**Dokumentáció:** `P4B_REWORK_REPORT.md`.
+
+---
+
+## D-031 – Funkcionális rework-kísérletek és a reviewer-határidő
+**Státusz:** Elfogadva (kísérleti eredmény, részletek: `FUNCTIONAL_REWORK_ATTEMPTS.md`)
+**Döntés:** A funkcionális rework-kör valódi modellel ezen a feladatsoron nem aktiválódott: 3 csapdás feladat (TASK-002..004) mindegyikét a modell elsőre megoldotta. A rework-kört ezért nem igazoltuk, csak a mock- és a P4b (tesztlefedettségi) körrel mérhető.
+**Eljárási hiba:** A TASK-003 reviewer-döntését a 3600 s-os review-timeout előtt nem írtam ki, így a futás `REVIEW_TIMEOUT` → `BLOCKED`. A mechanizmus a tervnek megfelelően működött. Tanulság: a reviewer a döntést azonnal kiírja a bizonyíték ellenőrzése után, ne később.
+**Következő lépés:** teljesítmény-követelményű feladat (mérhető küszöb, naiv megoldás elbukik), amellyel a funkcionális rework-kör megfigyelhető lehet.
+
+---
+
+## D-032 – Docker sandbox a tesztfuttatáshoz
+**Státusz:** Elfogadva (commit: lásd `git log`)
+**Döntés:** Minden tesztfuttatás (az agent `run_tests` eszköze, a runner kapuja és az evidence-eszköz) a `agentic-sandbox:py312` konténerben fut, alapértelmezetten (`--sandbox docker`). A `host` mód csak a harness saját tesztjeinél és explicit kérésre használható. A konténer: `--network none`, `--cap-drop ALL`, `no-new-privileges`, a felhasználó saját UID/GID-je (nem root), 1 GB memória, 256 processz, 2 CPU, tmpfs `/tmp`. A kép hiánya vagy a docker elérhetetlensége zárt módon hibát ad (fail-closed).
+**Indok:** A `run_tests` a modell kódját futtatja (R2). A konténer hálózati és fájlrendszer-izolációt ad, amit a tool-réteg nem tudott.
+**Elfogadott kockázat:** A `docker` csoport tagsága gyakorlatilag root-egyenértékű a gépen. A felhasználó ezt tudomásul vette.
+**Tesztelve:** `test_sandbox_runs_tests_and_isolates_network_and_host_home` (a host LLM és az internet nem érhető el, a home nem látszik), valamint a teljes ciklus Dockerben (`test_full_review_cycle_ends_done[docker]`).
+
+## D-033 – Rejtett acceptance-tesztek fizikai elrejtése futás közben
+**Státusz:** Elfogadva (a D-027 megerősítése)
+**Döntés:** Az implementációs próbálkozás alatt a konténerbe másolt munkapéldányból kimarad az `AGENT_HIDDEN_PATHS` (jelenleg `tests/test_acceptance.py`), tehát a modell kódja nem találja a fájlt a lemezen. A kapu-futtatás (runner `TASK_COMPLETED` és evidence) viszont a teljes suite-ot futtatja, a fájllal együtt.
+**Korlát:** A kapu-futtatás idején a modell által írt teszt kódja még futhat a konténerben, és láthatja a rejtett fájlt. Ez szándékos, a reviewer eredményéhez szükséges, de a modell teszt-kódjának ilyen célú kihasználása nem zárható ki teljesen (R2). Ezt a teljes szétválasztás (a rejtett tesztek csak a kiértékelő konténerben) oldaná meg, ez a következő lépés.
+**Tesztelve:** `test_acceptance_hidden_during_attempt_and_present_at_gate`.
+
+---
+
+## D-034 – Ingyenes felügyeleti csatorna: helyi MCP-szerver blokkoló eseményvárással
+**Státusz:** Elfogadva (spike-eredmények alapján, `FACTORY_SPIKE_REPORT.md`)
+**Döntés:** A Scheduled oldal ingyenes csomagon nem érhető el, ezért a reviewer-ébresztés egy helyi stdio MCP-szerveren keresztül történik. A `wait_for_event(cursor, wait_s)` eszköz blokkolva várja az új eseményeket, és a Claude-beszélgetésen belül a review azonnal kiadható. A `wait_s` legfeljebb 200 s (a kliens tool-limitje ~240 s). A szerver többszálú lesz, hogy egy várakozás ne blokkolja a többi eszközt.
+**Indok:** A spike igazolta a korai visszatérést (39,5 s egy 40 s-os eseményre), és azt, hogy free csomagon a helyi MCP-szerver működik. A kapcsoló (`ccdScheduledTasksEnabled`) értéke az alkalmazás indulásakor `false`-ra áll, ezért a Scheduled útja nem használható.
+**Következmény:** A factory csak nyitott Claude-beszélgetésben tud review-t adni, és az ébren lévő gépet igényli. A kontextus nem tartós: a folytatás a `PLAN.md`-ből és a `state.json`-ból történik.
+
+---
+
+## D-035 – A factory `submit_review` garanciái és az APPROVED-kapu
+**Státusz:** Elfogadva (a tervet a felhasználó jóváhagyta)
+**Döntés:** A `submit_review` csak akkor fogadja el a döntést, ha érvényes séma, az állapot `WAITING_FOR_REVIEW`, a `run_id`/`task_id`/`iteration` egyezik, a `review_id` új, és az adott iterációhoz volt `get_evidence` hívás. Az `APPROVED` csak zöld bizonyíték-kapuval (acceptance 0 hiba, teljes suite zöld, scope üres, diff-check tiszta) fogadható el.
+**Állapot:** M2-ben implementálandó. M1 (factory_status, next_events, read_file) kész.
+
+## D-036 – A factory szerver helye és a konfiguráció
+**Státusz:** Elfogadva (a felhasználó engedélyezte a konfiguráció módosítását)
+**Döntés:** A szerver a harness repóban van: `local_agent/factory_mcp.py`. A `factory-spike` bejegyzés a `claude_desktop_config.json`-ban lecserélendő `factory`-ra, ha M2 is kész és tesztelt. A várakozás felső határa 220 s (a kliens ~240 s-os limitje alatt; ezt az M3 integrációban ellenőrizni kell).
+**Tesztelve (M1):** 18 teszt zöld, köztük a stdio-n keresztüli valódi folyamat.
+
+---
+
+## D-037 – A reviewer tesztlefedettség- és tesztellenőrzési kötelezettsége
+**Státusz:** Elfogadva (kísérlettel alátámasztva: TASK-005, lásd `FUNCTIONAL_REWORK_ATTEMPTS.md`)
+**Döntés:** A reviewer a modell által írt tesztekre két külön ellenőrzést végez, és a döntését ezekre alapozza.
+1. **Lefedettség:** minden specifikációs pontnak van-e tesztje. Zárt halmazok (például `str.isspace()`) esetén a teljes elemszámot ellenőrizni kell, nem a példákat.
+2. **Helyesség:** a modell tesztjeinek elvárt értékei megfelelnek-e a specifikációnak. A modell saját tesztje lehet rosszul számolt elvárással megírva.
+
+Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" feltételét. Ez `CHANGES_REQUESTED` finding-et indokol (major), akkor is, ha a megvalósítás helyes.
+**Indok:** A helyi modell hajlamos kevés vagy nem átfogó tesztet írni. A TASK-005 futásban a megvalósítás funkcionálisan helyes volt és az acceptance-tesztek mind zöldek voltak, a modell 15 saját tesztje közül viszont egy hibás elvárást tartalmazott (egymásba ágyazott listák szintjeinek rossz számolása).
+**Korlát:** Az ellenőrzés kézi, a reviewer végzi. Nem automatizált, és nem pótolja a mutációs tesztelést.
+**Dokumentáció:** `FUNCTIONAL_REWORK_ATTEMPTS.md` (TASK-005 szakasz), `OPEN_ITEMS.md`.
+
+---
+## D-038 – A tool-loop lépéslimit CLI-ről állítható
+**Státusz:** Elfogadva
+**Döntés:** A `--max-steps` CLI-opció (alapértelmezés 15, minimum 1) átadja az értéket az `OpenAICompatibleBackend`-nek. A `build_backend` korábban nem adta át, így a limit mindig 15 volt.
+**Indok:** A TASK-005 első próbálkozása `no finish call within 15 steps` hibával bukott, miközben a kód már helyes volt. A második futásban a modell 19 lépést használt, tehát a 15 túl szűk volt ehhez a feladathoz.
+**Dokumentáció:** a `local_agent/runner.py` és a `local_agent/tests/test_backend.py` módosítása (a fő repóban, commitolatlan); a teljes `local_agent/tests` suite 113/113 zöld.

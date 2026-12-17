@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261215-004",
+  "task_id": "TASK-004",
+  "title": "Implement TTLCache",
+  "task_file": "task-004.md",
+  "allowed_paths": ["src/ttl_cache.py", "tests/test_ttl_cache.py"]
+}

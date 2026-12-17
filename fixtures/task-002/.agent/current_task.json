@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261215-002",
+  "task_id": "TASK-002",
+  "title": "Implement parse_duration",
+  "task_file": "task-002.md",
+  "allowed_paths": ["src/duration.py", "tests/test_duration.py"]
+}

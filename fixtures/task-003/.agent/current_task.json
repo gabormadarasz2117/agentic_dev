@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261215-003",
+  "task_id": "TASK-003",
+  "title": "Implement wrap_text",
+  "task_file": "task-003.md",
+  "allowed_paths": ["src/wrap.py", "tests/test_wrap.py"]
+}

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261217-005",
+  "task_id": "TASK-005",
+  "title": "Implement dedupe_stable",
+  "task_file": "task-005.md",
+  "allowed_paths": ["src/dedupe.py", "tests/test_dedupe.py"]
+}
