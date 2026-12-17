@@ -435,7 +435,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-steps", type=int, default=15, help="tool-loop step limit per attempt (LLM backend only)")
     parser.add_argument("--api-key-env", default="LOCAL_LLM_API_KEY", help="env var holding the API key, if the server needs one")
     parser.add_argument("--sandbox", choices=SANDBOX_MODES, default="docker", help="run tests in the docker sandbox (default) or on the host")
+    parser.add_argument("--allow-host-sandbox", action="store_true", help="confirm that model-written tests may run on this machine (--sandbox host)")
     args = parser.parse_args(argv)
+    if args.sandbox == "host" and not args.allow_host_sandbox:
+        parser.error("--sandbox host runs model-written code on this machine; add --allow-host-sandbox to confirm")
     if args.max_rework < 0:
         parser.error("--max-rework must be >= 0")
     if args.max_steps < 1:

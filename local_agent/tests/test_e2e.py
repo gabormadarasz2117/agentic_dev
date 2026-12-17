@@ -26,6 +26,8 @@ def run_scripted_cycle(repo: Path, sandbox: str = "host", timeout_s: float = 300
         "--poll-interval", "0.05", "--review-timeout", "60", "--test-timeout", "120",
         "--sandbox", sandbox,
     ]
+    if sandbox == "host":
+        cmd.append("--allow-host-sandbox")  # explicit confirmation (D-039)
     proc = subprocess.Popen(
         cmd, cwd=PROJECT_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, bufsize=1,

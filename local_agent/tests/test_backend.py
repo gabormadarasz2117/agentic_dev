@@ -225,3 +225,13 @@ def test_hidden_acceptance_file_is_invisible_unreadable_and_not_run_for_the_agen
     tests_output = backend._execute_tool(repo, _task(), "run_tests", {})
     assert tests_output.startswith("exit_code=0")
     assert "test_hidden" not in tests_output
+
+
+def test_host_sandbox_requires_explicit_confirmation(capsys):
+    """D-039: model-written tests must not run on the host without --allow-host-sandbox."""
+    from local_agent.runner import main
+
+    with pytest.raises(SystemExit) as refused:
+        main(["--backend", "mock", "--sandbox", "host"])
+    assert refused.value.code == 2
+    assert "--allow-host-sandbox" in capsys.readouterr().err

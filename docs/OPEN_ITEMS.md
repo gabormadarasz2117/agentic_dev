@@ -54,3 +54,11 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
 - **Lezárva – reviewer tesztellenőrzés (D-037):** a TASK-005 futásban a reviewer két teljesítmény-tesztet talált, amelyek a modell saját suite-jában bukták, és a riport egy mérés nélküli állítását is megjelölte.
 - **Új nyitott pont – reviewer határidő:** a TASK-005 első körének döntése 45 perccel a befejezés után érkezett. Javasolt szabály: a reviewer a bizonyíték ellenőrzése után azonnal írja ki a döntést (D-031 tanulsága ismét érvényes).
 - **Új nyitott pont – harness módosítások commitálása:** a `runner.py` és a `test_backend.py` változásai a fő repóban még commitolatlanok.
+
+## Állapot-szinkron (2026-12-17)
+- **P0 – lezárva** (`PHASE0_REPORT.md`). **P3 – lezárva** (`P3_REPORT.md`). **P4 – lezárva** (`P4_REPORT.md`, és a TASK-002–005 futások).
+- **P5 – nyitott:** a valódi megszakítási kísérlet a felhasználó gépén, futás közben Ctrl+C, majd újraindítás.
+- **P6 – részben lezárva:**
+  - Repo-oldal kész: a host-sandbox csak `--allow-host-sandbox`-szal indítható (D-039). A modell eszközei között nincs shell.
+  - Konfigurációs oldal nyitott, döntésre vár: a DC `allowedDirectories` jelenleg a teljes `Munka/hobby` mappát és két külső mountot tartalmazza. A szűkítés (például csak `agentic-dev-poc`) elvágná más projektek (ASR, stb.) DC-hozzáférését. Lehetőségek: (a) jelenlegi állapot marad, (b) a repón kívüli projektek külön kezelése, (c) a szűkítés csak a PoC futásaira, ideiglenesen.
+- **Tesztszám:** a `local_agent/tests` suite jelenleg 114 teszt, a fenti "73 zöld teszt várható" szöveg elavult.

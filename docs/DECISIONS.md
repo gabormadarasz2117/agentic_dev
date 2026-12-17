@@ -314,3 +314,12 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 **Döntés:** A `--max-steps` CLI-opció (alapértelmezés 15, minimum 1) átadja az értéket az `OpenAICompatibleBackend`-nek. A `build_backend` korábban nem adta át, így a limit mindig 15 volt.
 **Indok:** A TASK-005 első próbálkozása `no finish call within 15 steps` hibával bukott, miközben a kód már helyes volt. A második futásban a modell 19 lépést használt, tehát a 15 túl szűk volt ehhez a feladathoz.
 **Dokumentáció:** a `local_agent/runner.py` és a `local_agent/tests/test_backend.py` módosítása (a fő repóban, commitolatlan); a teljes `local_agent/tests` suite 113/113 zöld.
+
+---
+
+## D-039 – A host-sandbox csak explicit megerősítéssel
+**Státusz:** Elfogadva
+**Döntés:** A `--sandbox host` mód (a modell által írt tesztek futtatása a gépen, sandbox nélkül) csak az új `--allow-host-sandbox` kapcsolóval indítható. Enélkül a runner hibával, kóddal 2 leáll. Az alapértelmezés továbbra is a docker sandbox.
+**Indok:** A P6 (shell-szűkítés) repo-oldali része. A lokális modellnek nincs shell-hozzáférése (eszközei: `list_files`, `read_file`, `write_file`, `run_tests`, `finish`), a `run_tests` docker-ben, hálózat nélkül fut. Az egyetlen út, amely a modell kódját a host gépen futtatja, a `host` mód volt, ezért ezt kellett gate-elni.
+**Korlát:** A Desktop Commander `allowedDirectories` beállítása nem változott. A jelenlegi konfiguráció a teljes `Munka/hobby` mappát és két külső mountot tartalmaz, ami más projektek (például az ASR) működéséhez kell. Ennek szűkítése felhasználói döntés (lásd `OPEN_ITEMS.md`, P6).
+**Dokumentáció:** `local_agent/runner.py`, `local_agent/tests/test_e2e.py` (a host-módú hívások megerősítéssel), `local_agent/tests/test_backend.py` (gate-teszt). A teljes suite 114/114 zöld.
