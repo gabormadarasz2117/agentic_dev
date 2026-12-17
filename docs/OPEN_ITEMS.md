@@ -67,3 +67,8 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
 - **Döntés:** a Desktop Commander `allowedDirectories` beállítása marad a jelenlegi (a teljes `Munka/hobby` mappa és a két külső mount). A szűkítés elvágná más projektek (például az ASR) DC-hozzáférését, ezért nem történik meg.
 - **Repo-oldal:** a host-sandbox csak `--allow-host-sandbox`-szal indítható (D-039). A modellnek nincs shell-hozzáférése.
 - **Kockázat, amit elfogadtunk:** a DC-shell a teljes hobbi mappát eléri, így egy elszabadult parancs ott bármit módosíthat. A PoC futások ettől nem függenek, mert a modell kódja docker sandboxban fut.
+
+## P5 – próbafutás (2026-12-17, mock backend, SIGINT)
+- **Klón:** `agentic-dev-poc-p5` (commit `37a2bde`). **Backend:** mock (determinisztikus, a folytatás mechanizmusa backend-független).
+- **Igazolt:** megszakítás `WAITING_FOR_REVIEW` állapotban (SIGINT, a Ctrl+C megfelelője), állapot a megszakítás után `WAITING_FOR_REVIEW`, az újraindítás ugyanazzal a paranccsal a `WAITING_FOR_REVIEW` eseményt `resumed: true` jelöléssel, `event_id` 5-tel folytatja. Ezután a CHANGES_REQUESTED → REWORK → APPROVED → DONE végigfut (`event_id` 5–11).
+- **Még nyitott:** a valódi P5 a Claude Desktop bezárásával (a DC-ből indított runner túléli-e az alkalmazás bezárását), és a `RUNNING` állapotban történő megszakítás a valódi modellel (a `REWORK_REQUESTED` állapot átmeneti, gyakorlatban a RUNNING állapot a releváns).
