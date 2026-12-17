@@ -62,3 +62,8 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
   - Repo-oldal kész: a host-sandbox csak `--allow-host-sandbox`-szal indítható (D-039). A modell eszközei között nincs shell.
   - Konfigurációs oldal nyitott, döntésre vár: a DC `allowedDirectories` jelenleg a teljes `Munka/hobby` mappát és két külső mountot tartalmazza. A szűkítés (például csak `agentic-dev-poc`) elvágná más projektek (ASR, stb.) DC-hozzáférését. Lehetőségek: (a) jelenlegi állapot marad, (b) a repón kívüli projektek külön kezelése, (c) a szűkítés csak a PoC futásaira, ideiglenesen.
 - **Tesztszám:** a `local_agent/tests` suite jelenleg 114 teszt, a fenti "73 zöld teszt várható" szöveg elavult.
+
+## P6 – lezárva (2026-12-17)
+- **Döntés:** a Desktop Commander `allowedDirectories` beállítása marad a jelenlegi (a teljes `Munka/hobby` mappa és a két külső mount). A szűkítés elvágná más projektek (például az ASR) DC-hozzáférését, ezért nem történik meg.
+- **Repo-oldal:** a host-sandbox csak `--allow-host-sandbox`-szal indítható (D-039). A modellnek nincs shell-hozzáférése.
+- **Kockázat, amit elfogadtunk:** a DC-shell a teljes hobbi mappát eléri, így egy elszabadult parancs ott bármit módosíthat. A PoC futások ettől nem függenek, mert a modell kódja docker sandboxban fut.
