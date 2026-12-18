@@ -81,3 +81,10 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
   - Második újraindítás (event 6): `WAITING_FOR_REVIEW`, `resumed: true`, majd a meglévő `CHANGES_REQUESTED` review feldolgozódott (7), rework (8), második kör (9), újra várakozás (10), `APPROVED` (11), `RUN_COMPLETED` `DONE` (12).
 - **Megfigyelés:** a Ctrl+C után a `KeyboardInterrupt` traceback jelenik meg. Az állapot ettől nem sérül, de a kimenet zavaró. Kezelése javasolt.
 - **Még nyitott:** a Claude Desktop bezárásának hatása a DC-ből indított runnerre, és a megszakítás `RUNNING` állapotban a valódi modellel.
+
+## P5 – Claude Desktop bezárásának hatása (2026-12-18, mock backend)
+- **Klón:** `agentic-dev-poc-p5d`. Futás: `poc-20261214-001`, TASK-001.
+- **Eredmény:** a runner, amelyet a Desktop Commanderen keresztül indítottunk, a `WAITING_FOR_REVIEW` állapotban (event 4) megszűnt a Claude Desktop teljes kilépésekor. A folyamat már nem futott, és nem írt hibasort a logba. Az állapot épen maradt (`WAITING_FOR_REVIEW`, `last_event_id: 4`).
+- **Nem igazolt:** a halál oka (SIGHUP/SIGTERM a kilépéskor, vagy megszakadt stdout-pipe). A tesztből csak a tény ismert, az ok nem.
+- **Folytatás:** a runner terminálból, ugyanazzal a paranccsal indítva folytatódott: `WAITING_FOR_REVIEW` (event 5, `resumed: true`), a review feldolgozása (6), rework (7), második kör (8), várakozás (9), `APPROVED` (10), `RUN_COMPLETED` `DONE` (11).
+- **Következtetés:** a DC-ből indított hosszú futás nem éli túl az alkalmazás kilépését. A folytathatóság mechanizmusa viszont működik. Ha futás közben kell kilépni, a runnert alkalmazástól független folyamatként kell indítani. Ennek a javaslatnak a tesztje még nyitott.
