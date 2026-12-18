@@ -217,6 +217,8 @@ class Factory:
                 "full_test_suite": {"exit_code": evidence["full_test_suite"]["exit_code"],
                                     "failed": evidence["full_test_suite"]["failed"]},
                 "diff": evidence["diff"],
+                "measured_tests": evidence["measured_tests"],
+                "report_claim_mismatch": evidence["report_claim_mismatch"],
                 "evidence_file": EVIDENCE_PATH,
             }
 
@@ -227,8 +229,11 @@ class Factory:
             if reason is not None:
                 self.log(f"review rejected: {reason}")
                 return {"accepted": False, "reason": reason}
-            atomic_write_json(self.repo / REVIEW_PATH, review)
-            self.log(f"review accepted: {review['review_id']} {review['decision']} iteration {review['iteration']}")
+            mark = next((m for m in self._marks()
+                         if m.get("iteration") == state["iteration"] and m.get("run_id") == state["run_id"]), None)
+            record = dict(review, evidence_digest=mark["digest"] if mark else None)
+            atomic_write_json(self.repo / REVIEW_PATH, record)
+            self.log(f"review accepted: {review['review_id']} {review['decision']} iteration {review['iteration']} evidence {record['evidence_digest']}")
             return {"accepted": True, "review_id": review["review_id"], "decision": review["decision"],
                     "reason": "written; the runner processes it on its next poll"}
 

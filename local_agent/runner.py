@@ -63,6 +63,7 @@ from local_agent.workspace import (
     tail,
 )
 from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
+from local_agent.testcounts import claimed_passed_counts, parse_pytest_counts
 
 TEST_COMMAND = "python -m pytest -q"
 REQUIRED_TASK_KEYS = ("run_id", "task_id", "title", "task_file", "allowed_paths")
@@ -84,36 +85,8 @@ class RunnerConfig:
     review_timeout_s: float = 600.0
     poll_interval_s: float = 1.0
     test_timeout_s: float = 120.0
-    max_rework_iterations: int = 3
+    max_rework_iterations: int = 2
     sandbox: str = "docker"  # where gate and attempt test runs execute (D-032)
-
-
-# --- measured test outcome (D-042) -----------------------------------------------------------
-# The model's summary is free text and has repeatedly miscounted tests. The runner therefore
-# parses pytest's own summary line and records it next to the model's claim.
-
-_PYTEST_TIMING_LINE = re.compile(r"\bin \d+(?:\.\d+)?s\b|\bno tests ran\b")
-_PYTEST_OUTCOME = re.compile(r"(\d+) (passed|failed|errors?|skipped)\b")
-_CLAIMED_PASSED = re.compile(r"(\d+)\s+(?:tests?\s+)?passed\b", re.IGNORECASE)
-
-
-def parse_pytest_counts(output: str) -> dict[str, Any] | None:
-    """Return the counts from pytest's final summary line, or None if no summary line is present."""
-    lines = [line for line in output.splitlines() if _PYTEST_TIMING_LINE.search(line)]
-    if not lines:
-        return None
-    line = lines[-1].strip()
-    counts = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0}
-    for number, kind in _PYTEST_OUTCOME.findall(line):
-        key = "errors" if kind.startswith("error") else kind
-        counts[key] = int(number)
-    return {**counts, "line": line}
-
-
-def claimed_passed_counts(summary: str) -> list[int]:
-    """Numbers the model's free-text summary claims were 'passed'."""
-    return [int(number) for number in _CLAIMED_PASSED.findall(summary)]
-
 
 
 class Runner:
@@ -473,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend", choices=["mock", "openai"], default="mock")
     parser.add_argument("--base-url", default="http://127.0.0.1:8080/v1", help="OpenAI-compatible endpoint (localhost only)")
     parser.add_argument("--model", default="local-model")
-    parser.add_argument("--max-rework", type=int, default=3)
+    parser.add_argument("--max-rework", type=int, default=2)
     parser.add_argument("--review-timeout", type=float, default=600.0)
     parser.add_argument("--poll-interval", type=float, default=1.0)
     parser.add_argument("--test-timeout", type=float, default=120.0)

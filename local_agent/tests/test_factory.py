@@ -304,3 +304,25 @@ def test_submit_rejects_schema_violations(tmp_path):
     assert no_findings["accepted"] is False and no_findings["reason"].startswith("schema")
     not_an_object = factory.submit_review("APPROVED")
     assert not_an_object["accepted"] is False
+
+
+def test_evidence_reports_measured_counts_and_a_wrong_claim(tmp_path):
+    repo = make_attempt_repo(tmp_path, impl=GOOD_IMPL)
+    (repo / ".agent").mkdir(exist_ok=True)
+    (repo / ".agent" / "local_report.json").write_text(
+        json.dumps({"summary": "Done; the full suite is green (999 passed)."}), encoding="utf-8")
+    summary = factory_for(repo).evidence("TASK-001")
+    assert isinstance(summary["measured_tests"]["passed"], int)
+    assert summary["measured_tests"]["failed"] == 0
+    assert summary["report_claim_mismatch"] == [999]
+
+
+def test_approved_review_records_the_evidence_digest(tmp_path):
+    repo = make_attempt_repo(tmp_path, impl=GOOD_IMPL)
+    factory = factory_for(repo)
+    factory.evidence("TASK-001")
+    digest = next(m["digest"] for m in factory._marks() if m["iteration"] == 1)
+    assert factory.submit_review(make_review_obj("APPROVED"))["accepted"] is True
+    written = json.loads((repo / ".agent" / "claude_review.json").read_text(encoding="utf-8"))
+    assert written["evidence_digest"] == digest
+    assert written["decision"] == "APPROVED"

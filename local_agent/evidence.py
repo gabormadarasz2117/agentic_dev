@@ -27,6 +27,7 @@ from local_agent.workspace import (
     tail,
 )
 from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
+from local_agent.testcounts import claimed_passed_counts, parse_pytest_counts
 
 ACCEPTANCE_TARGETS = ["tests/test_acceptance.py"]
 
@@ -39,6 +40,16 @@ def collect_evidence(repo: Path, task: dict[str, Any], sandbox: str = "docker") 
     diff_ok, diff_output = git_diff_check(repo)
     acc_code, acc_output = run_sandboxed_pytest(repo, mode=sandbox, targets=ACCEPTANCE_TARGETS)
     full_code, full_output = run_sandboxed_pytest(repo, mode=sandbox)
+    measured = parse_pytest_counts(full_output)
+    summary = ""
+    report_path = repo / ".agent" / "local_report.json"
+    if report_path.exists():
+        try:
+            summary = str(read_json(report_path).get("summary", ""))
+        except (OSError, ValueError):
+            summary = ""
+    mismatch = sorted({claim for claim in claimed_passed_counts(summary)
+                       if measured is None or claim != measured["passed"]})
     return {
         "schema_version": 1,
         "run_id": task["run_id"],
@@ -57,6 +68,8 @@ def collect_evidence(repo: Path, task: dict[str, Any], sandbox: str = "docker") 
             "output": tail(full_output),
         },
         "diff": git_diff_text(repo, changed),
+        "measured_tests": measured,
+        "report_claim_mismatch": mismatch,
     }
 
 

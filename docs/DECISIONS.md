@@ -367,3 +367,14 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 **Státusz:** Elfogadva (felhasználói döntés, 2026-12-18)
 **Döntés:** (1) minor finding mellett lehet APPROVED, ha a döntés rögzíti; (2) a reviewer olvassa a rejtett acceptance-teszteket, a findingekben a specifikációra hivatkozunk; (3) a `BLOCKED` külön kategória a rework-arány számításában; (4) a rework-határ rögzített: `--max-rework 2`.
 **Dokumentáció:** `docs/REVIEWER_POLICY.md`.
+
+---
+
+## D-045 – A reviewer-politika és a szerver összhangja
+**Státusz:** Elfogadva (2026-12-18), az ellenőrzés eredménye alapján (`REVIEWER_POLICY.md`).
+**Változtatások:**
+1. **Rework-határ:** a `--max-rework` és a `RunnerConfig` alapértéke 3-ról 2-re változott (D-044 4. pont). A tesztek rögzítik.
+2. **Mért tesztszám a bizonyítékban:** a `get_evidence` válasza tartalmazza a `measured_tests`-et (a teljes suite pytest-összegzéséből) és a `report_claim_mismatch`-et (a modell összegzésében szereplő, eltérő "N passed" állítások). A parser közös modulba került (`local_agent/testcounts.py`), így a runner és a bizonyíték nem importál egymásból.
+3. **Bizonyíték-hivatkozás a döntésben:** a `submit_review` a bizonyíték digestjét (`evidence_digest`) a `claude_review.json`-ba és a naplóba írja. A séma a plusz mezőt nem utasítja el.
+**Megjegyzés:** a `report_claim_mismatch` nem kapu, hanem a reviewer dolga (`minor` finding a politika 5. pontja szerint). A szerver csak megjeleníti.
+**Tesztek:** a teljes `local_agent/tests` suite 130/130 zöld.
