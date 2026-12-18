@@ -112,3 +112,58 @@ def test_is_hidden_from_agent_normalizes_paths():
     assert is_hidden_from_agent("tests/test_acceptance.py")
     assert is_hidden_from_agent("./tests/test_acceptance.py")
     assert not is_hidden_from_agent("tests/test_text_utils.py")
+
+
+def test_restore_tree_reverts_changes_and_keeps_runtime_files(tmp_path):
+    from local_agent.workspace import restore_tree, snapshot_tree
+
+    (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
+    (tmp_path / "gone.txt").write_text("bye\n", encoding="utf-8")
+    init_repo(tmp_path)
+    base = snapshot_tree(tmp_path)
+
+    (tmp_path / "a.txt").write_text("two\n", encoding="utf-8")
+    (tmp_path / "gone.txt").unlink()
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "new.txt").write_text("new\n", encoding="utf-8")
+    (tmp_path / ".agent").mkdir(exist_ok=True)
+    (tmp_path / ".agent" / "claude_review.json").write_text("{}", encoding="utf-8")
+
+    removed = restore_tree(tmp_path, base)
+
+    assert removed == ["sub/new.txt"]
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "one\n"
+    assert (tmp_path / "gone.txt").read_text(encoding="utf-8") == "bye\n"
+    assert not (tmp_path / "sub" / "new.txt").exists()
+    assert (tmp_path / ".agent" / "claude_review.json").exists()
+    assert snapshot_tree(tmp_path) == base
+
+
+def test_snapshot_leaves_the_real_index_untouched(tmp_path):
+    import subprocess
+    from local_agent.workspace import snapshot_tree
+
+    (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
+    init_repo(tmp_path)
+    (tmp_path / "a.txt").write_text("two\n", encoding="utf-8")
+    (tmp_path / "new.txt").write_text("x\n", encoding="utf-8")
+
+    def status():
+        return subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
+                              cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+
+    before = status()
+    snapshot_tree(tmp_path)
+    assert status() == before
+    staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=tmp_path,
+                            capture_output=True, text=True, check=True).stdout
+    assert staged == ""
+
+
+def test_restore_tree_on_unchanged_tree_is_a_noop(tmp_path):
+    from local_agent.workspace import restore_tree, snapshot_tree
+
+    (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
+    init_repo(tmp_path)
+    base = snapshot_tree(tmp_path)
+    assert restore_tree(tmp_path, base) == []

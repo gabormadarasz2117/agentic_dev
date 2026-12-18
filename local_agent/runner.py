@@ -53,6 +53,8 @@ from local_agent.protocol import (
 from local_agent.workspace import (
     WorkspaceError,
     git_changed_files,
+    restore_tree,
+    snapshot_tree,
     is_forbidden,
     normalize_rel,
     resolve_inside,
@@ -218,13 +220,20 @@ class Runner:
         if status == STATUS_READY:
             self._check_clean_tree()
             self._emit("RUN_STARTED", attempt=attempt, backend=self.backend.name)
+            self.state["attempt_base_tree"] = snapshot_tree(self.root)
             self._set_status(STATUS_RUNNING)
             self._emit("TASK_STARTED", attempt=attempt, title=self.task["title"])
             self._attempt()
         elif status == STATUS_RUNNING:
-            self._emit("TASK_STARTED", attempt=attempt, title=self.task["title"], resumed=True)
+            base = self.state.get("attempt_base_tree")
+            removed = restore_tree(self.root, base) if base else None
+            self._emit(
+                "TASK_STARTED", attempt=attempt, title=self.task["title"], resumed=True,
+                workspace_reset=removed, workspace_reset_note=None if base else "no base tree in state",
+            )
             self._attempt()
         elif status == STATUS_REWORK:
+            self.state["attempt_base_tree"] = snapshot_tree(self.root)
             self._set_status(STATUS_RUNNING)
             self._emit("REWORK_STARTED", attempt=attempt, resumed=True)
             self._attempt()

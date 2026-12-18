@@ -250,3 +250,63 @@ def test_llm_steps_and_backend_duration_are_persisted(repo):
     assert completed["backend_duration_s"] >= 0
     report = read_json(repo / ".agent" / "local_report.json")
     assert report["llm_steps"] == 7 and "backend_duration_s" in report
+
+
+class _RecordingBackend(CountingBackend):
+    """Records whether a file left behind by an interrupted attempt is visible when the attempt starts."""
+
+    def __init__(self, repo, leftover):
+        super().__init__()
+        self.repo = Path(repo)
+        self.leftover = leftover
+        self.leftover_seen = None
+
+    def run_task(self, repo, task, feedback):
+        self.leftover_seen = (self.repo / self.leftover).exists()
+        return super().run_task(repo, task, feedback)
+
+
+class _JunkBackend(MockBackend):
+    """Writes a junk file into the workspace, then is interrupted (SIGINT during the LLM call)."""
+
+    def __init__(self, junk_only_on_rework=False):
+        self.junk_only_on_rework = junk_only_on_rework
+
+    def run_task(self, repo, task, feedback):
+        if self.junk_only_on_rework and feedback is None:
+            return super().run_task(repo, task, feedback)
+        (Path(repo) / "junk.txt").write_text("half-written by an interrupted attempt\n", encoding="utf-8")
+        raise KeyboardInterrupt
+
+
+def test_running_resume_resets_workspace_to_attempt_base(repo):
+    with pytest.raises(KeyboardInterrupt):
+        Runner(_config(repo), _JunkBackend(), out=_Sink(), sleep=lambda s: None).run()
+    assert (repo / "junk.txt").exists()
+    assert load_state(repo / ".agent" / "state.json")["status"] == "RUNNING"
+
+    recorder = _RecordingBackend(repo, "junk.txt")
+    resumed = ScriptedRunner(_config(repo), recorder, out=_Sink(), sleep=lambda s: None, decisions=["APPROVED"])
+    resumed.run()
+
+    assert recorder.leftover_seen is False
+    assert not (repo / "junk.txt").exists()
+    resume_event = [e for e in _events(repo) if e["type"] == "TASK_STARTED" and e.get("resumed")][-1]
+    assert resume_event["workspace_reset"] == ["junk.txt"]
+
+
+def test_rework_resume_keeps_previous_attempt_work(repo):
+    with pytest.raises(KeyboardInterrupt):
+        ScriptedRunner(_config(repo), _JunkBackend(junk_only_on_rework=True), out=_Sink(),
+                       sleep=lambda s: None, decisions=["CHANGES_REQUESTED"]).run()
+    state = load_state(repo / ".agent" / "state.json")
+    assert state["status"] == "RUNNING" and state["iteration"] == 2
+    assert (repo / "tests" / "test_text_utils.py").exists()  # attempt 1's work
+    assert (repo / "junk.txt").exists()
+
+    recorder = _RecordingBackend(repo, "junk.txt")
+    resumed = ScriptedRunner(_config(repo), recorder, out=_Sink(), sleep=lambda s: None, decisions=["APPROVED"])
+    resumed.run()
+
+    assert recorder.leftover_seen is False
+    assert (repo / "tests" / "test_text_utils.py").exists()

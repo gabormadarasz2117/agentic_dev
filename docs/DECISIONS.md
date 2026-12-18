@@ -332,3 +332,13 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 **Indok:** A P5 mérése kimutatta, hogy a DC-ből indított runner megszűnik az alkalmazás kilépésekor. Az állapot ilyenkor is megmarad, és terminálból folytatható, de a futás nem fut tovább. A felhasználó szerint a folyamat alatt az alkalmazás nyitva maradhat.
 **Következmény:** a `setsid`-os indítás tesztelése nem tervezett. Ha a munkamódod később változik, ezt a döntést újra kell nyitni.
 **Dokumentáció:** `OPEN_ITEMS.md` (P5 szakasz).
+
+---
+
+## D-041 – A RUNNING folytatás visszaállítja a munkafát a kör kezdetére
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-18)
+**Döntés:** Minden kör indulásakor a runner pillanatképet ment a munkafáról (`attempt_base_tree`, git tree-objektum, az `.agent/` kizárásával). A `RUNNING` állapotból folytatott kör előtt a munkafát erre a pillanatképre állítja vissza: a kör után keletkezett fájlok törlődnek, a módosítások visszaállnak. A rework-körök alapja az előző kör munkája marad, a HEAD-re nem állítunk vissza.
+**Indok:** A P5 valódi modellel mért futása kimutatta, hogy a megszakított kör részleges írásai a folytatott körbe kerülnek. Ha a modell egy félbehagyott fájlt nem ír felül, az a végső állapotban is megmaradna, és a review-kör nem biztos, hogy észreveszi.
+**Megvalósítás:** `local_agent/workspace.py` (`snapshot_tree`, `restore_tree`), `local_agent/runner.py` (`_prepare_attempt`). A pillanatkép ideiglenes indexszel készül, a valódi index érintetlen marad. Ha a visszaállítás után a munkafa nem egyezik a pillanatképpel, a runner hibával leáll.
+**Korlát:** a régi állapotfájlokban nincs `attempt_base_tree`. Ezeknél a folytatás változatlanul, visszaállítás nélkül fut, és az esemény `workspace_reset_note` mezője ezt jelzi.
+**Tesztek:** `test_workspace.py` (3 teszt), `test_runner.py` (2 teszt: RUNNING folytatás az első körben, és rework-folytatás, amely megtartja az előző kör munkáját). A teljes suite 119/119 zöld.

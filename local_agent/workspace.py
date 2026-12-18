@@ -7,6 +7,7 @@ outside the repository or inside the protected set (see docs/DECISIONS.md D-006)
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -188,3 +189,68 @@ def tail(text: str, limit: int = 4000) -> str:
     if len(text) <= limit:
         return text
     return "...[truncated]\n" + text[-limit:]
+
+
+# --- Workspace snapshot and restore (RUNNING resume, D-041) -------------------------------
+# A snapshot is a git tree object of the working tree, written through a temporary index so the
+# repository's real index is never touched. .agent/ is excluded: runtime files are not part of
+# an attempt's work and must survive a workspace reset.
+
+_SNAPSHOT_PATHSPEC = (".", ":(exclude).agent")
+
+
+def snapshot_tree(root: Path) -> str:
+    """Return the git tree id of the current working tree (excluding .agent/)."""
+    proc = _git(root, "rev-parse", "--git-path", "agent-snapshot.index")
+    if proc.returncode != 0:
+        raise WorkspaceError(f"git rev-parse failed: {proc.stderr.strip()}")
+    index_path = (Path(root) / proc.stdout.strip()).resolve()
+    env = {**os.environ, "GIT_INDEX_FILE": str(index_path)}
+    try:
+        add = subprocess.run(
+            ["git", "add", "-A", "--", *_SNAPSHOT_PATHSPEC],
+            cwd=Path(root), env=env, capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False,
+        )
+        if add.returncode != 0:
+            raise WorkspaceError(f"snapshot git add failed: {add.stderr.strip()}")
+        write = subprocess.run(
+            ["git", "write-tree"],
+            cwd=Path(root), env=env, capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False,
+        )
+        if write.returncode != 0:
+            raise WorkspaceError(f"snapshot git write-tree failed: {write.stderr.strip()}")
+        return write.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WorkspaceError(f"snapshot failed: {exc}") from exc
+    finally:
+        index_path.unlink(missing_ok=True)
+
+
+def _tree_files(root: Path, tree: str) -> set[str]:
+    proc = _git(root, "ls-tree", "-r", "--name-only", "-z", tree)
+    if proc.returncode != 0:
+        raise WorkspaceError(f"git ls-tree failed: {proc.stderr.strip()}")
+    return {path for path in proc.stdout.split("\0") if path}
+
+
+def restore_tree(root: Path, base_tree: str) -> list[str]:
+    """Return the working tree (excluding .agent/) to base_tree.
+
+    Files created after the snapshot are removed, modified and deleted files are restored.
+    Returns the removed relative paths. Raises WorkspaceError if the result does not match.
+    """
+    root = Path(root)
+    current = snapshot_tree(root)
+    if current == base_tree:
+        return []
+    removed = sorted(_tree_files(root, current) - _tree_files(root, base_tree))
+    for rel in removed:
+        target = resolve_inside(root, rel)
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+    checkout = _git(root, "checkout", base_tree, "--", *_SNAPSHOT_PATHSPEC)
+    if checkout.returncode != 0:
+        raise WorkspaceError(f"workspace reset failed: {checkout.stderr.strip()}")
+    if snapshot_tree(root) != base_tree:
+        raise WorkspaceError("workspace reset did not reach the attempt's base tree")
+    return removed
