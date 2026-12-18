@@ -1,0 +1,41 @@
+# Reviewer-politika (TERVEZET, 2026-12-18)
+
+**Állapot:** tervezet, jóváhagyásra vár. A factory v1-ben a reviewer Claude (D-043). Ez a dokumentum rögzíti, hogyan dönt, hogy a döntések minden futásra egységesek legyenek, és hogy a rework-arány mérhető legyen.
+
+## 1. Hatókör
+Minden `WAITING_FOR_REVIEW` esemény, minden iterációban. A döntés egyetlen `submit_review` hívás `CHANGES_REQUESTED` vagy `APPROVED` értékkel.
+
+## 2. Kötelező bizonyíték (a szerver ellenőrzi)
+Döntés előtt `get_evidence` az adott iterációra. A bizonyíték tartalma: változott fájlok, scope-sértések, diff-check, acceptance- és teljes suite-eredmény, a diff (≤ 20 KB).
+
+## 3. Döntési szabály
+- **APPROVED** csak akkor, ha:
+  - minden acceptance-teszt zöld (a reviewer nem módosítja és nem gyengíti a teszteket),
+  - a modell saját tesztjei (a teljes suite) zöldek,
+  - nincs scope-sértés,
+  - a diff nem tartalmaz nem kért fájlt (a `changed_files` a feladat `allowed_paths`-án belül van),
+  - nincs ismert specifikáció-eltérés (lásd 4.).
+- **CHANGES_REQUESTED** minden más esetben. Minden finding:
+  - `severity`: `major` (funkcionális hiba, bukott teszt, scope-sértés), `minor` (lefedettség, dokumentáció, nem funkcionális).
+  - `required_action`: konkrét, a specifikáció pontjára hivatkozó lépés.
+
+## 4. Lefedettség és tesztminőség (D-037)
+A reviewer ellenőrzi, hogy a specifikáció minden pontjához van-e teszt, különösen a zárt halmazoknál (például `str.isspace()`). Ha hiányzik, `minor` finding. Ha a modell saját tesztje hibás elvárást tartalmaz, az `major`, mert a suite nem zöld.
+
+## 5. A riport
+A modell összegzésében szereplő számokat a reviewer nem fogadja el bizonyítéknak. A `measured_tests` a mérés. Eltérés esetén `minor` finding, és a riport-eltérés rögzítendő.
+
+## 6. Határidő
+A reviewer a bizonyíték ellenőrzése után azonnal dönt. Ha a döntés nem születik meg a `review-timeout` előtt, a futás `BLOCKED`. (A TASK-003 eseménye ezt mutatta: eljárási hiba, nem a modell hibája.)
+
+## 7. Rework-határ
+`--max-rework` (jelenleg 2). Ha a határt eléri és még `CHANGES_REQUESTED` a döntés, a futás `BLOCKED`, emberi beavatkozás nélkül nem folytatódik. Ez a határ a rework-arány mérésének is része: a `BLOCKED` futások külön számolandók.
+
+## 8. Naplózás
+Minden döntés `review_id`-val, indoklással és a bizonyíték-hivatkozással kerül a naplóba. A döntés utólag nem módosítható.
+
+## Nyitott kérdések, amelyekről döntenünk kell
+1. **Minor findingből lehet-e APPROVED?** Javaslat: igen, ha a minor finding nem funkcionális, és a reviewer rögzíti.
+2. **Olvassa-e a reviewer a rejtett acceptance-teszteket?** (A `FACTORY_MCP_DESIGN.md` 85. sora kérdezi.) Javaslat: igen, a findingben a specifikációra hivatkozunk, nem a teszt szövegére.
+3. **Mi számít `BLOCKED`-nak a rework-arány szempontjából?** Javaslat: külön kategória, nem `DONE` és nem hiba.
+4. **Egy futás max. hány iterációja** (a `--max-rework` 2 most)? A rework-arány mérése a 0, 1, 2 körös futások eloszlását igényli, ezért a határ legyen fix és rögzített.

@@ -351,3 +351,12 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 **Indok:** A modell riportja többször rossz tesztszámot írt (6 helyett 14, TASK-005 és P5 futásokban). A reviewernek nem szabad a szöveg alapján dönteni.
 **Ctrl+C:** a `main()` elkapja a `KeyboardInterrupt`-ot, 130-as kóddal, egy mondatos tájékoztatással kilép (az állapot már el van mentve). A traceback megszűnt.
 **Tesztek:** `test_runner.py` (parser-esetek, mért vs. állított szám, Ctrl+C). A teljes suite 127/127 zöld.
+
+---
+
+## D-043 – A reviewer a factory-ban Claude; a rework-arány mérése valós projektre halasztva
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-18)
+**Döntés:** A v1 döntési lánc: Claude (Claude Desktop, factory MCP) → `submit_review`, a szerver garanciáival (`FACTORY_MCP_DESIGN.md`). Emberi jóváhagyás nincs a döntési láncban. A rework-arány mérése a reviewer-politika írásos rögzítésével együtt történik, valós projektben.
+**Indok:** A rework-arány a reviewer szigorúságától is függ, ezért a döntés szabályát előre rögzíteni kell, különben a mért arány a reviewer hangulatát mérné. A jelenlegi mátrix gépi szabállyal ment, ezért eredménye nem vihető át a Claude-reviewerrel működő factory-ra.
+**Következmény:** A mátrix (`docs/EXPERIMENT_RESULTS.md`) csak az első körös sikert méri gépi szabállyal. A riport tesztszám-ellenőrzése egy tesztszámot állító futást igényel.
+**Nyitott:** a reviewer-politika részletei (tervezet: `docs/REVIEWER_POLICY.md`).
