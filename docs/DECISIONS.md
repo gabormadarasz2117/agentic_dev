@@ -323,3 +323,12 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 **Indok:** A P6 (shell-szűkítés) repo-oldali része. A lokális modellnek nincs shell-hozzáférése (eszközei: `list_files`, `read_file`, `write_file`, `run_tests`, `finish`), a `run_tests` docker-ben, hálózat nélkül fut. Az egyetlen út, amely a modell kódját a host gépen futtatja, a `host` mód volt, ezért ezt kellett gate-elni.
 **Korlát:** A Desktop Commander `allowedDirectories` beállítása nem változott. A jelenlegi konfiguráció a teljes `Munka/hobby` mappát és két külső mountot tartalmaz, ami más projektek (például az ASR) működéséhez kell. Ennek szűkítése felhasználói döntés (lásd `OPEN_ITEMS.md`, P6).
 **Dokumentáció:** `local_agent/runner.py`, `local_agent/tests/test_e2e.py` (a host-módú hívások megerősítéssel), `local_agent/tests/test_backend.py` (gate-teszt). A teljes suite 114/114 zöld.
+
+---
+
+## D-040 – A Claude Desktop a futás teljes idejére nyitva marad
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-18)
+**Döntés:** A runner Desktop Commanderen keresztül indítva a Claude Desktop nyitva maradása mellett fut. Az alkalmazás kilépésével járó megszakítás elfogadott korlát, nincs szükség alkalmazástól független (setsid/nohup) indítási módra.
+**Indok:** A P5 mérése kimutatta, hogy a DC-ből indított runner megszűnik az alkalmazás kilépésekor. Az állapot ilyenkor is megmarad, és terminálból folytatható, de a futás nem fut tovább. A felhasználó szerint a folyamat alatt az alkalmazás nyitva maradhat.
+**Következmény:** a `setsid`-os indítás tesztelése nem tervezett. Ha a munkamódod később változik, ezt a döntést újra kell nyitni.
+**Dokumentáció:** `OPEN_ITEMS.md` (P5 szakasz).

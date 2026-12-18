@@ -88,3 +88,7 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
 - **Nem igazolt:** a halál oka (SIGHUP/SIGTERM a kilépéskor, vagy megszakadt stdout-pipe). A tesztből csak a tény ismert, az ok nem.
 - **Folytatás:** a runner terminálból, ugyanazzal a paranccsal indítva folytatódott: `WAITING_FOR_REVIEW` (event 5, `resumed: true`), a review feldolgozása (6), rework (7), második kör (8), várakozás (9), `APPROVED` (10), `RUN_COMPLETED` `DONE` (11).
 - **Következtetés:** a DC-ből indított hosszú futás nem éli túl az alkalmazás kilépését. A folytathatóság mechanizmusa viszont működik. Ha futás közben kell kilépni, a runnert alkalmazástól független folyamatként kell indítani. Ennek a javaslatnak a tesztje még nyitott.
+
+## P5 – lezárás (2026-12-18)
+- **Claude Desktop kilépés:** lezárva D-040 szerint. A Claude Desktop a futás teljes ideje alatt nyitva marad, a setsid-os javítás nem szükséges.
+- **Még nyitott P5-rész:** a megszakítás `RUNNING` állapotban a valódi modellel (hosszú LLM-futás közben). Ehhez nincs szükség az alkalmazás kilépésére, csak egy Ctrl+C a folyamat közben.
