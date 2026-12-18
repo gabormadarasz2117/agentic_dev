@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261215-004",
+  "task_id": "TASK-004",
+  "attempt": 1,
+  "summary": "Implemented TTLCache in src/ttl_cache.py with OrderedDict-based LRU tracking, per-entry expiry (live while now < expires_at), purge-before-evict on put, recency refresh on put/get only, non-mutating peek/contains/len, and full constructor validation. Added unit tests in tests/test_ttl_cache.py; all 23 tests pass.",
+  "backend": "openai_compatible",
+  "llm_steps": 6,
+  "backend_duration_s": 115.691,
+  "changed_files": [
+    "src/ttl_cache.py",
+    "tests/test_ttl_cache.py"
+  ],
+  "scope_violations": [],
+  "test_command": "python -m pytest -q",
+  "test_exit_code": 0,
+  "measured_tests": {
+    "passed": 44,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "line": "44 passed in 0.11s"
+  },
+  "report_claim_mismatch": [],
+  "test_output_tail": "............................................                             [100%]\n44 passed in 0.11s\n",
+  "timestamp": "2026-12-18T13:25:24Z"
+}

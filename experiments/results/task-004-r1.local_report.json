@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261215-004",
+  "task_id": "TASK-004",
+  "attempt": 1,
+  "summary": "Implemented TTLCache in src/ttl_cache.py: an OrderedDict-backed bounded cache with per-entry expiry (live while now < expires_at), LRU eviction, and separate recency tracking. put replaces/resets expiry for existing keys without eviction, purges expired entries before evicting LRU for new keys; get refreshes recency but not expiry and removes expired entries; peek and __contains__/__len__ leave recency unchanged and ignore expired entries. Constructor validates capacity (int, not bool, >=1), ttl (int/float, not bool, >0), and callable clock with the specified TypeError/ValueError semantics. Added tests/test_ttl_cache.py with unit tests covering all behaviors and validation; full suite passes (25 tests).",
+  "backend": "openai_compatible",
+  "llm_steps": 6,
+  "backend_duration_s": 131.238,
+  "changed_files": [
+    "src/ttl_cache.py",
+    "tests/test_ttl_cache.py"
+  ],
+  "scope_violations": [],
+  "test_command": "python -m pytest -q",
+  "test_exit_code": 0,
+  "measured_tests": {
+    "passed": 46,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "line": "46 passed in 0.09s"
+  },
+  "report_claim_mismatch": [],
+  "test_output_tail": "..............................................                           [100%]\n46 passed in 0.09s\n",
+  "timestamp": "2026-12-18T13:23:21Z"
+}

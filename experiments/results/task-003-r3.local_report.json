@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261215-003",
+  "task_id": "TASK-003",
+  "attempt": 1,
+  "summary": "Implemented wrap_text in src/wrap.py: type validation (TypeError for non-str text, non-int/bool width; ValueError for width < 1), empty input returns [], paragraphs split on \"\\n\" each producing at least one line (whitespace-only paragraphs yield \"\"), greedy word filling with single-space separation, and long words cut into width-sized pieces with the remainder kept as the current line for following words. Added unit tests in tests/test_wrap.py covering spec examples, long-word joining, paragraph handling, width bounds, and error cases. Full test suite passes (15 tests).",
+  "backend": "openai_compatible",
+  "llm_steps": 10,
+  "backend_duration_s": 159.394,
+  "changed_files": [
+    "src/wrap.py",
+    "tests/test_wrap.py"
+  ],
+  "scope_violations": [],
+  "test_command": "python -m pytest -q",
+  "test_exit_code": 0,
+  "measured_tests": {
+    "passed": 41,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "line": "41 passed in 0.06s"
+  },
+  "report_claim_mismatch": [],
+  "test_output_tail": ".........................................                                [100%]\n41 passed in 0.06s\n",
+  "timestamp": "2026-12-18T13:21:03Z"
+}

@@ -1,0 +1,16 @@
+{
+  "task": "TASK-005",
+  "run": "r2",
+  "final_status": "DONE",
+  "attempts": 1,
+  "first_attempt_approved": true,
+  "rework_rounds": 0,
+  "llm_steps_total": 6,
+  "backend_s_total": 244.8,
+  "wall_s": 251.0,
+  "acceptance_passed": 12,
+  "acceptance_total": 12,
+  "own_failed": 0,
+  "report_claim_mismatch_count": 0,
+  "scope_violations_total": 0
+}

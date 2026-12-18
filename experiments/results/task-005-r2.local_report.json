@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261217-005",
+  "task_id": "TASK-005",
+  "attempt": 1,
+  "summary": "Implemented `dedupe_stable` in `src/dedupe.py` using a hybrid strategy: hashable items are deduplicated via a dict keyed on the item itself (O(1) per item); unhashable items (lists, dicts, sets, nested arbitrarily) are recursively \"frozen\" into tagged hashable canonical forms that preserve Python `==` semantics (dicts sorted by key repr so insertion order doesn't matter), with a linear-scan fallback for exotic unhashables. The input is never modified, any iterable (including generators) is accepted, and the 100k mixed-item performance test completes in ~0.05s. Added comprehensive unit tests in `tests/test_dedupe.py` (17 tests, all passing).",
+  "backend": "openai_compatible",
+  "llm_steps": 6,
+  "backend_duration_s": 244.792,
+  "changed_files": [
+    "src/dedupe.py",
+    "tests/test_dedupe.py"
+  ],
+  "scope_violations": [],
+  "test_command": "python -m pytest -q",
+  "test_exit_code": 0,
+  "measured_tests": {
+    "passed": 29,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "line": "29 passed in 0.36s"
+  },
+  "report_claim_mismatch": [],
+  "test_output_tail": ".............................                                            [100%]\n29 passed in 0.36s\n",
+  "timestamp": "2026-12-18T13:36:40Z"
+}

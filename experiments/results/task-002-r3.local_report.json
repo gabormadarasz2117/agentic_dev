@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "run_id": "poc-20261215-002",
+  "task_id": "TASK-002",
+  "attempt": 1,
+  "summary": "Implemented parse_duration in src/duration.py: validates str input (TypeError otherwise), parses ASCII-digit components with case-insensitive units d/h/m/s in strictly descending order (each unit at most once), allows whitespace between/around components, rejects all other characters (signs, decimals, separators, non-ASCII digits) with ValueError, and sums seconds with no upper bound. Added tests/test_duration.py with unit tests covering valid, invalid, and type-error cases. Full suite passes (45 tests).",
+  "backend": "openai_compatible",
+  "llm_steps": 7,
+  "backend_duration_s": 99.863,
+  "changed_files": [
+    "src/duration.py",
+    "tests/test_duration.py"
+  ],
+  "scope_violations": [],
+  "test_command": "python -m pytest -q",
+  "test_exit_code": 0,
+  "measured_tests": {
+    "passed": 74,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "line": "74 passed in 0.08s"
+  },
+  "report_claim_mismatch": [],
+  "test_output_tail": "........................................................................ [ 97%]\n..                                                                       [100%]\n74 passed in 0.08s\n",
+  "timestamp": "2026-12-18T13:15:26Z"
+}
