@@ -1,6 +1,6 @@
 # Reviewer-politika (TERVEZET, 2026-12-18)
 
-**Állapot:** tervezet, jóváhagyásra vár. A factory v1-ben a reviewer Claude (D-043). Ez a dokumentum rögzíti, hogyan dönt, hogy a döntések minden futásra egységesek legyenek, és hogy a rework-arány mérhető legyen.
+**Állapot:** elfogadva (2026-12-18, D-044). A 4. pontban rögzített nyitott kérdések döntései beépültek. A factory v1-ben a reviewer Claude (D-043). Ez a dokumentum rögzíti, hogyan dönt, hogy a döntések minden futásra egységesek legyenek, és hogy a rework-arány mérhető legyen.
 
 ## 1. Hatókör
 Minden `WAITING_FOR_REVIEW` esemény, minden iterációban. A döntés egyetlen `submit_review` hívás `CHANGES_REQUESTED` vagy `APPROVED` értékkel.
@@ -34,7 +34,12 @@ A reviewer a bizonyíték ellenőrzése után azonnal dönt. Ha a döntés nem s
 ## 8. Naplózás
 Minden döntés `review_id`-val, indoklással és a bizonyíték-hivatkozással kerül a naplóba. A döntés utólag nem módosítható.
 
-## Nyitott kérdések, amelyekről döntenünk kell
+## Döntések (D-044, elfogadva 2026-12-18)
+1. **Minor findingből lehet APPROVED.** Igen, ha a finding nem funkcionális, és a reviewer a döntésben rögzíti, mit nem javított.
+2. **A reviewer olvassa a rejtett acceptance-teszteket.** Igen. A findingekben a specifikáció pontjára hivatkozunk, a teszt szövegét nem idézzük.
+3. **A `BLOCKED` futások külön kategória** a rework-arány számításában: nem `DONE`, nem hiba. Külön számoljuk őket.
+4. **A rework-határ rögzített: `--max-rework 2`.** Nem változtatjuk a mérés közben, így a 0, 1, 2 körös futások eloszlása összehasonlítható.
+
 1. **Minor findingből lehet-e APPROVED?** Javaslat: igen, ha a minor finding nem funkcionális, és a reviewer rögzíti.
 2. **Olvassa-e a reviewer a rejtett acceptance-teszteket?** (A `FACTORY_MCP_DESIGN.md` 85. sora kérdezi.) Javaslat: igen, a findingben a specifikációra hivatkozunk, nem a teszt szövegére.
 3. **Mi számít `BLOCKED`-nak a rework-arány szempontjából?** Javaslat: külön kategória, nem `DONE` és nem hiba.

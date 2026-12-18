@@ -360,3 +360,10 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 **Indok:** A rework-arány a reviewer szigorúságától is függ, ezért a döntés szabályát előre rögzíteni kell, különben a mért arány a reviewer hangulatát mérné. A jelenlegi mátrix gépi szabállyal ment, ezért eredménye nem vihető át a Claude-reviewerrel működő factory-ra.
 **Következmény:** A mátrix (`docs/EXPERIMENT_RESULTS.md`) csak az első körös sikert méri gépi szabállyal. A riport tesztszám-ellenőrzése egy tesztszámot állító futást igényel.
 **Nyitott:** a reviewer-politika részletei (tervezet: `docs/REVIEWER_POLICY.md`).
+
+---
+
+## D-044 – A reviewer-politika nyitott kérdéseinek döntése
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-18)
+**Döntés:** (1) minor finding mellett lehet APPROVED, ha a döntés rögzíti; (2) a reviewer olvassa a rejtett acceptance-teszteket, a findingekben a specifikációra hivatkozunk; (3) a `BLOCKED` külön kategória a rework-arány számításában; (4) a rework-határ rögzített: `--max-rework 2`.
+**Dokumentáció:** `docs/REVIEWER_POLICY.md`.
