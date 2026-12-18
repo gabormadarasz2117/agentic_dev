@@ -237,12 +237,17 @@ def restore_tree(root: Path, base_tree: str) -> list[str]:
     """Return the working tree (excluding .agent/) to base_tree.
 
     Files created after the snapshot are removed, modified and deleted files are restored.
-    Returns the removed relative paths. Raises WorkspaceError if the result does not match.
+    Returns every relative path that differed from the base (created, modified or deleted).
+    Raises WorkspaceError if the result does not match the base.
     """
     root = Path(root)
     current = snapshot_tree(root)
     if current == base_tree:
         return []
+    diff = _git(root, "diff", "--name-only", "-z", current, base_tree)
+    if diff.returncode != 0:
+        raise WorkspaceError(f"git diff failed: {diff.stderr.strip()}")
+    changed = sorted(path for path in diff.stdout.split("\0") if path)
     removed = sorted(_tree_files(root, current) - _tree_files(root, base_tree))
     for rel in removed:
         target = resolve_inside(root, rel)
@@ -253,4 +258,4 @@ def restore_tree(root: Path, base_tree: str) -> list[str]:
         raise WorkspaceError(f"workspace reset failed: {checkout.stderr.strip()}")
     if snapshot_tree(root) != base_tree:
         raise WorkspaceError("workspace reset did not reach the attempt's base tree")
-    return removed
+    return changed

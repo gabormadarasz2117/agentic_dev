@@ -131,7 +131,7 @@ def test_restore_tree_reverts_changes_and_keeps_runtime_files(tmp_path):
 
     removed = restore_tree(tmp_path, base)
 
-    assert removed == ["sub/new.txt"]
+    assert removed == ["a.txt", "gone.txt", "sub/new.txt"]
     assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "one\n"
     assert (tmp_path / "gone.txt").read_text(encoding="utf-8") == "bye\n"
     assert not (tmp_path / "sub" / "new.txt").exists()
