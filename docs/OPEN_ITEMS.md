@@ -92,3 +92,16 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
 ## P5 – lezárás (2026-12-18)
 - **Claude Desktop kilépés:** lezárva D-040 szerint. A Claude Desktop a futás teljes ideje alatt nyitva marad, a setsid-os javítás nem szükséges.
 - **Még nyitott P5-rész:** a megszakítás `RUNNING` állapotban a valódi modellel (hosszú LLM-futás közben). Ehhez nincs szükség az alkalmazás kilépésére, csak egy Ctrl+C a folyamat közben.
+
+## P5 – megszakítás RUNNING állapotban, valódi modellel (2026-12-18)
+- **Klón:** `agentic-dev-poc-run`. Backend: `qwen4-35b-a3b-balanced` (localhost). Feladat: TASK-001.
+- **Megszakítás:** SIGINT kb. 15 másodperccel az első LLM-kör indítása után (`RUNNING`, `event_id` 2 volt az utolsó). Az állapot `RUNNING` maradt.
+- **Félbehagyott munkafa:** a megszakítás után a munkafában már voltak részleges változtatások: `src/text_utils.py` módosítva, `tests/test_text_utils.py` létrehozva. Ez a valódi modell írásának nyoma volt.
+- **Folytatás:** `TASK_STARTED` `resumed: true` (3), a kör lefutott, `TASK_COMPLETED` (4, `llm_steps` 4, `test_exit_code` 0), `WAITING_FOR_REVIEW` (5). A review `APPROVED` (6), `RUN_COMPLETED` `DONE` (7).
+- **Eredmény:** a folytatott kör a félbehagyott munkafára épülve helyes kódot adott, az acceptance-tesztek 8/8, a teljes suite 14/14 zöld.
+- **Megfigyelések:**
+  1. A `RUNNING` állapotból való folytatás nem állítja vissza a munkafát az alapállapotra (`_prepare_attempt`, `RUNNING` ág: egyből `_attempt()`). Ez most jó eredményt adott, mert a modell felülírta a részleges írásait. Ha a félbehagyott kör olyan fájlt hagyott, amelyet az újrapróbálkozás nem ír felül, az a fájl a végső állapotban is megmaradna. A `scope_violations` ellenőrzés az alapállapothoz képest nézi a változásokat, ezért a fölösleges fájlokat részben fogná, de ezt nem teszteltük.
+  2. A folytatott kör nem vitte át a beszélgetés-állapotot (a modell üzenetei elvesztek), csak a munkafa maradt.
+  3. A riport összegzése "full suite passes (6 passed)" állítást tartalmaz, a valós futás 14 tesztet mutatott. A riport szövege és a tesztszám nincs összhangban.
+- **Döntendő:** a `RUNNING` állapotból folytatott kör előtt a munkafát vissza kell-e állítani az alapállapotra (például `git checkout -- .` és az új fájlok törlése az `allowed_paths`-on belül). Ez változtatná a folytatás jelenlegi viselkedését. Nem végeztem el.
+- **P5 állapota:** lezárva, kivéve a fenti döntést (munkafa-visszaállítás RUNNING folytatásnál).
