@@ -342,3 +342,12 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 **Megvalósítás:** `local_agent/workspace.py` (`snapshot_tree`, `restore_tree`), `local_agent/runner.py` (`_prepare_attempt`). A pillanatkép ideiglenes indexszel készül, a valódi index érintetlen marad. Ha a visszaállítás után a munkafa nem egyezik a pillanatképpel, a runner hibával leáll.
 **Korlát:** a régi állapotfájlokban nincs `attempt_base_tree`. Ezeknél a folytatás változatlanul, visszaállítás nélkül fut, és az esemény `workspace_reset_note` mezője ezt jelzi.
 **Tesztek:** `test_workspace.py` (3 teszt), `test_runner.py` (2 teszt: RUNNING folytatás az első körben, és rework-folytatás, amely megtartja az előző kör munkáját). A teljes suite 119/119 zöld.
+
+---
+
+## D-042 – A tesztszám mérésből származik, a modell összegzése csak állítás
+**Státusz:** Elfogadva (2026-12-18)
+**Döntés:** A runner a pytest utolsó összegzősorából olvassa ki a valós eredményt (passed, failed, errors, skipped), és ezt `measured_tests` néven rögzíti a riportban és a `TASK_COMPLETED` eseményben. A modell szabad szövegű összegzésében szereplő "N passed" állításokat összeveti a mért értékkel, az eltérő számokat `report_claim_mismatch` mezőben rögzíti. A modell szövege változatlanul megmarad, de nem bizonyíték.
+**Indok:** A modell riportja többször rossz tesztszámot írt (6 helyett 14, TASK-005 és P5 futásokban). A reviewernek nem szabad a szöveg alapján dönteni.
+**Ctrl+C:** a `main()` elkapja a `KeyboardInterrupt`-ot, 130-as kóddal, egy mondatos tájékoztatással kilép (az állapot már el van mentve). A traceback megszűnt.
+**Tesztek:** `test_runner.py` (parser-esetek, mért vs. állított szám, Ctrl+C). A teljes suite 127/127 zöld.

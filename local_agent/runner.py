@@ -15,6 +15,7 @@ Usage (from the project root):
 from __future__ import annotations
 
 import argparse
+import re
 import hashlib
 import sys
 import time
@@ -85,6 +86,34 @@ class RunnerConfig:
     test_timeout_s: float = 120.0
     max_rework_iterations: int = 3
     sandbox: str = "docker"  # where gate and attempt test runs execute (D-032)
+
+
+# --- measured test outcome (D-042) -----------------------------------------------------------
+# The model's summary is free text and has repeatedly miscounted tests. The runner therefore
+# parses pytest's own summary line and records it next to the model's claim.
+
+_PYTEST_TIMING_LINE = re.compile(r"\bin \d+(?:\.\d+)?s\b|\bno tests ran\b")
+_PYTEST_OUTCOME = re.compile(r"(\d+) (passed|failed|errors?|skipped)\b")
+_CLAIMED_PASSED = re.compile(r"(\d+)\s+(?:tests?\s+)?passed\b", re.IGNORECASE)
+
+
+def parse_pytest_counts(output: str) -> dict[str, Any] | None:
+    """Return the counts from pytest's final summary line, or None if no summary line is present."""
+    lines = [line for line in output.splitlines() if _PYTEST_TIMING_LINE.search(line)]
+    if not lines:
+        return None
+    line = lines[-1].strip()
+    counts = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0}
+    for number, kind in _PYTEST_OUTCOME.findall(line):
+        key = "errors" if kind.startswith("error") else kind
+        counts[key] = int(number)
+    return {**counts, "line": line}
+
+
+def claimed_passed_counts(summary: str) -> list[int]:
+    """Numbers the model's free-text summary claims were 'passed'."""
+    return [int(number) for number in _CLAIMED_PASSED.findall(summary)]
+
 
 
 class Runner:
@@ -262,6 +291,11 @@ class Runner:
             self.root, mode=self.config.sandbox, timeout_s=self.config.test_timeout_s
         )
         summary = str(report.get("summary", "")).strip() or "(no summary)"
+        measured = parse_pytest_counts(output)
+        mismatch = sorted({
+            claim for claim in claimed_passed_counts(summary)
+            if measured is None or claim != measured["passed"]
+        })
         local_report = {
             "schema_version": 1,
             "run_id": self.task["run_id"],
@@ -275,6 +309,8 @@ class Runner:
             "scope_violations": violations,
             "test_command": TEST_COMMAND,
             "test_exit_code": exit_code,
+            "measured_tests": measured,
+            "report_claim_mismatch": mismatch,
             "test_output_tail": tail(output),
             "timestamp": utc_now(),
         }
@@ -289,6 +325,8 @@ class Runner:
             scope_violations=violations,
             test_command=TEST_COMMAND,
             test_exit_code=exit_code,
+            measured_tests=measured,
+            report_claim_mismatch=mismatch,
             report_file=".agent/local_report.json",
         )
         self._set_status(STATUS_WAITING)
@@ -463,6 +501,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         runner = Runner(config, build_backend(args))
         status = runner.run()
+    except KeyboardInterrupt:
+        print(
+            "runner interrupted: the state was saved at the last event; "
+            "run the same command again to resume",
+            file=sys.stderr,
+        )
+        return 130
     except (RunnerError, BackendError, ProtocolError, WorkspaceError, OSError) as exc:
         print(f"runner error: {exc}", file=sys.stderr)
         return 2

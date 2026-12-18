@@ -310,3 +310,67 @@ def test_rework_resume_keeps_previous_attempt_work(repo):
 
     assert recorder.leftover_seen is False
     assert (repo / "tests" / "test_text_utils.py").exists()
+
+
+@pytest.mark.parametrize(
+    "output, expected",
+    [
+        ("....\n14 passed in 0.36s\n", (14, 0, 0)),
+        ("F..\n1 failed, 13 passed in 2.10s\n", (13, 1, 0)),
+        ("2 failed, 6 passed, 1 error in 3.00s", (6, 2, 1)),
+        ("no tests ran in 0.12s", (0, 0, 0)),
+    ],
+)
+def test_parse_pytest_counts_reads_the_final_summary_line(output, expected):
+    from local_agent.runner import parse_pytest_counts
+
+    counts = parse_pytest_counts(output)
+    assert (counts["passed"], counts["failed"], counts["errors"]) == expected
+
+
+def test_parse_pytest_counts_returns_none_without_a_summary_line():
+    from local_agent.runner import parse_pytest_counts
+
+    assert parse_pytest_counts("collected 3 items\nno idea what happened") is None
+
+
+def test_claimed_counts_are_compared_with_the_measured_result():
+    from local_agent.runner import claimed_passed_counts
+
+    assert claimed_passed_counts("full suite passes (6 passed) and 14 tests passed") == [6, 14]
+
+
+class _ClaimingBackend(MockBackend):
+    """Returns a summary that claims a test count the runner cannot have measured."""
+
+    def run_task(self, repo, task, feedback):
+        report = super().run_task(repo, task, feedback)
+        report["summary"] = "Implemented it; the full suite is green (999 passed)."
+        return report
+
+
+def test_report_records_measured_counts_and_flags_a_wrong_claim(repo):
+    ScriptedRunner(_config(repo), _ClaimingBackend(), out=_Sink(), sleep=lambda s: None,
+                   decisions=["APPROVED"]).run()
+
+    report = json.loads((repo / ".agent" / "local_report.json").read_text(encoding="utf-8"))
+    assert isinstance(report["measured_tests"]["passed"], int)
+    assert report["report_claim_mismatch"] == [999]
+    completed = [e for e in _events(repo) if e["type"] == "TASK_COMPLETED"][-1]
+    assert completed["report_claim_mismatch"] == [999]
+    assert completed["measured_tests"]["passed"] == report["measured_tests"]["passed"]
+
+
+def test_ctrl_c_exits_with_130_and_a_resume_hint(repo, monkeypatch, capsys):
+    from local_agent import runner as runner_module
+
+    def interrupted(self):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner_module.Runner, "run", interrupted)
+    code = runner_module.main(["--repo", str(repo), "--backend", "mock",
+                               "--sandbox", "host", "--allow-host-sandbox"])
+    assert code == 130
+    err = capsys.readouterr().err
+    assert "interrupted" in err and "resume" in err
+    assert "Traceback" not in err
