@@ -105,3 +105,12 @@ A valódi helyi LLM (`qwen4-35b-a3b-balanced`, localhost) végigment a teljes ci
   3. A riport összegzése "full suite passes (6 passed)" állítást tartalmaz, a valós futás 14 tesztet mutatott. A riport szövege és a tesztszám nincs összhangban.
 - **Döntendő:** a `RUNNING` állapotból folytatott kör előtt a munkafát vissza kell-e állítani az alapállapotra (például `git checkout -- .` és az új fájlok törlése az `allowed_paths`-on belül). Ez változtatná a folytatás jelenlegi viselkedését. Nem végeztem el.
 - **P5 állapota:** lezárva, kivéve a fenti döntést (munkafa-visszaállítás RUNNING folytatásnál).
+
+## D-041 – munkafa-visszaállítás RUNNING folytatásnál, valódi modellel (2026-12-18)
+- **Klón:** `agentic-dev-poc-run2` (commit `1c152bc`). Backend: `qwen4-35b-a3b-balanced`. Feladat: TASK-001.
+- **Megszakítás:** SIGINT kb. 15 másodperccel a kör indítása után. Az állapot `RUNNING`, `attempt_base_tree` mentve. A munkafában részleges változtatás volt: `M src/text_utils.py`, `?? tests/test_text_utils.py`.
+- **Folytatás:** `TASK_STARTED` `resumed: true`, `workspace_reset: ["src/text_utils.py", "tests/test_text_utils.py"]`. A visszaállítás a módosított és az új fájlt is visszaadta. A kör tiszta munkafából indult.
+- **Eredmény:** `TASK_COMPLETED` (`llm_steps` 5, `test_exit_code` 0, `scope_violations` üres), `APPROVED` (`run2-r1-001`), `RUN_COMPLETED` `DONE`. Acceptance 8/8, teljes suite 14/14.
+- **Megfigyelés:** a riport ismét "6 passed" összegzést írt, a valós szám 14. A modell összegzésének tesztszáma nem megbízható.
+- **Tesztek:** a teljes `local_agent/tests` suite 119/119 zöld.
+- **Állapot:** a munkafa-visszaállítás kérdése lezárva (D-041). A P5 minden nyitott pontja lezárva.
