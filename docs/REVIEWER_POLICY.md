@@ -29,7 +29,7 @@ A modell összegzésében szereplő számokat a reviewer nem fogadja el bizonyí
 A reviewer a bizonyíték ellenőrzése után azonnal dönt. Ha a döntés nem születik meg a `review-timeout` előtt, a futás `BLOCKED`. (A TASK-003 eseménye ezt mutatta: eljárási hiba, nem a modell hibája.)
 
 ## 7. Rework-határ
-`--max-rework` (jelenleg 2). Ha a határt eléri és még `CHANGES_REQUESTED` a döntés, a futás `BLOCKED`, emberi beavatkozás nélkül nem folytatódik. Ez a határ a rework-arány mérésének is része: a `BLOCKED` futások külön számolandók.
+`--max-rework` (jelenleg 3, módosítva 2026-12-18, D-044). Ha a határt eléri és még `CHANGES_REQUESTED` a döntés, a futás `BLOCKED`, emberi beavatkozás nélkül nem folytatódik. Ez a határ a rework-arány mérésének is része: a `BLOCKED` futások külön számolandók.
 
 ## 8. Naplózás
 Minden döntés `review_id`-val, indoklással és a bizonyíték-hivatkozással kerül a naplóba. A döntés utólag nem módosítható.
@@ -38,7 +38,7 @@ Minden döntés `review_id`-val, indoklással és a bizonyíték-hivatkozással 
 1. **Minor findingből lehet APPROVED.** Igen, ha a finding nem funkcionális, és a reviewer a döntésben rögzíti, mit nem javított.
 2. **A reviewer olvassa a rejtett acceptance-teszteket.** Igen. A findingekben a specifikáció pontjára hivatkozunk, a teszt szövegét nem idézzük.
 3. **A `BLOCKED` futások külön kategória** a rework-arány számításában: nem `DONE`, nem hiba. Külön számoljuk őket.
-4. **A rework-határ rögzített: `--max-rework 2`.** Nem változtatjuk a mérés közben, így a 0, 1, 2 körös futások eloszlása összehasonlítható.
+4. **A rework-határ: `--max-rework 3`, lépéslimit `--max-steps 80`.** Módosítva 2026-12-18-án (felhasználói döntés): a TASK-005 3. körös futása a 40 lépésen belül nem fejeződött be (`no finish call within 40 steps`). A módosítás előtti futások (2-es határ, 40 lépés) és az utáni futások (3-as határ, 80 lépés) eltérő feltételek mellett készültek, az eloszlás-összehasonlításban külön kezelendők.
 
 1. **Minor findingből lehet-e APPROVED?** Javaslat: igen, ha a minor finding nem funkcionális, és a reviewer rögzíti.
 2. **Olvassa-e a reviewer a rejtett acceptance-teszteket?** (A `FACTORY_MCP_DESIGN.md` 85. sora kérdezi.) Javaslat: igen, a findingben a specifikációra hivatkozunk, nem a teszt szövegére.

@@ -2,7 +2,18 @@
 
 **Modell:** qwen4-35b-a3b-balanced (localhost) · **Protokoll:** `experiments/PROTOCOL.md` · **Nyers eredmények:** `experiments/results/`
 
-## Összesítés
+## Konfigurációs csoportok
+
+A rework-határ és a lépéslimit 2026-12-18-án módosult (D-044 módosítás, `docs/REVIEWER_POLICY.md` 4. pont). Az eredmények két csoportra oszlanak, és nem hasonlíthatók össze közvetlenül:
+
+| Csoport | `--max-rework` | `--max-steps` | Futások | Érvényesség |
+|---|---|---|---|---|
+| **A** | 2 | 40 | TASK-002–005, `r1`–`r3` (lent, 12 futás) | a módosítás előtt indult |
+| **B** | 3 | 80 | még nincs futás | a módosítás után indul |
+
+A csoport A futásai a `run_matrix.py` korábbi `RUNNER` listájával készültek. A TASK-005 2026-12-18-i factory-futása (`poc-20261217-005`) szintén csoport A határokkal ment, de nem a mátrixban, és `FAILED` állapotban zárult (lépéslimit: 40). Ez a futás a táblázatban nincs benne. A csoport B eredményei külön táblázatban kerülnek ide, amikor elkészülnek.
+
+## Összesítés (csoport A)
 
 | Feladat | Futások | Végső DONE | Első körben jóváhagyva | Átl. LLM-lépés | Átl. backend-idő (s) | Átl. teljes idő (s) | Acceptance (min. a futásokban) |
 |---|---|---|---|---|---|---|---|

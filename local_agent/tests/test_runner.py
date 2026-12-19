@@ -376,9 +376,9 @@ def test_ctrl_c_exits_with_130_and_a_resume_hint(repo, monkeypatch, capsys):
     assert "Traceback" not in err
 
 
-def test_default_rework_limit_is_two():
-    """D-044 4. pont: the rework limit is fixed at 2 and must not drift through a default."""
+def test_default_rework_limit_is_three():
+    """D-044 (módosítva 2026-12-18): the rework limit is 3 and must not drift through a default."""
     import dataclasses
 
     default = {f.name: f.default for f in dataclasses.fields(RunnerConfig)}["max_rework_iterations"]
-    assert default == 2
+    assert default == 3

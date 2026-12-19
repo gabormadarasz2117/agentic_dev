@@ -35,6 +35,12 @@ from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MAX_READ_CHARS = 20000
 API_KEY_ENV = "LOCAL_LLM_API_KEY"
+# Prompt budget below the served context window (131072 tokens): a request whose
+# prompt_tokens exceeds this stops the run with a clear BackendError.
+DEFAULT_CONTEXT_BUDGET_TOKENS = 120_000
+# Older tool results and write_file contents longer than this are replaced by a marker.
+COMPACT_MIN_CHARS = 400
+DEFAULT_KEEP_RECENT_TOOL_RESULTS = 8
 
 
 class BackendError(RuntimeError):
@@ -276,6 +282,8 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         max_tokens: int = 4096,
         api_key_env: str = API_KEY_ENV,
         sandbox: str = "docker",
+        context_budget_tokens: int = DEFAULT_CONTEXT_BUDGET_TOKENS,
+        keep_recent_tool_results: int = DEFAULT_KEEP_RECENT_TOOL_RESULTS,
     ) -> None:
         parsed = urllib.parse.urlparse(base_url)
         if parsed.scheme not in ("http", "https") or parsed.hostname not in LOCAL_HOSTS:
@@ -286,6 +294,10 @@ class OpenAICompatibleBackend(LocalAgentBackend):
             raise BackendError("max_steps must be at least 1")
         if max_tokens < 1:
             raise BackendError("max_tokens must be at least 1")
+        if context_budget_tokens < 1:
+            raise BackendError("context_budget_tokens must be at least 1")
+        if keep_recent_tool_results < 1:
+            raise BackendError("keep_recent_tool_results must be at least 1")
         if sandbox not in SANDBOX_MODES:
             raise BackendError(f"sandbox must be one of {SANDBOX_MODES}")
         self.base_url = base_url.rstrip("/")
@@ -296,6 +308,9 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         self.max_tokens = max_tokens  # per-request generation budget (docs/DECISIONS.md D-026)
         self.api_key_env = api_key_env
         self.sandbox = sandbox  # where the agent's run_tests executes (D-032)
+        self.context_budget_tokens = context_budget_tokens
+        self.keep_recent_tool_results = keep_recent_tool_results
+        self.last_prompt_tokens: int | None = None  # from the server's usage field
 
     def run_task(
         self, repo: Path, task: dict[str, Any], feedback: dict[str, Any] | None
@@ -306,7 +321,10 @@ class OpenAICompatibleBackend(LocalAgentBackend):
             {"role": "user", "content": build_user_prompt(task, task_text, feedback)},
         ]
         for step in range(1, self.max_steps + 1):
-            message = _extract_message(self._chat(messages))
+            self._compact_history(messages)
+            response = self._chat(messages)
+            self._check_context_budget(response)
+            message = _extract_message(response)
             tool_calls = message.get("tool_calls") or []
             assistant: dict[str, Any] = {"role": "assistant", "content": message.get("content") or ""}
             if tool_calls:
@@ -328,6 +346,64 @@ class OpenAICompatibleBackend(LocalAgentBackend):
                 )
                 messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result})
         raise BackendError(f"no finish call within {self.max_steps} steps")
+
+    def _check_context_budget(self, response: Any) -> None:
+        """Stop the run with a clear error when the prompt exceeds the configured budget."""
+        usage = response.get("usage") if isinstance(response, dict) else None
+        prompt_tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+        if not isinstance(prompt_tokens, int):
+            return  # the server did not report usage; nothing to check
+        self.last_prompt_tokens = prompt_tokens
+        if prompt_tokens > self.context_budget_tokens:
+            raise BackendError(
+                f"context budget exceeded: prompt_tokens={prompt_tokens} "
+                f"> budget {self.context_budget_tokens}"
+            )
+
+    def _compact_history(self, messages: list[dict[str, Any]]) -> None:
+        """Shorten old tool results and old write_file contents in place.
+
+        The most recent ``keep_recent_tool_results`` tool messages stay intact,
+        together with the assistant message that issued the oldest of them (the
+        block of calls that produced the recent results). Everything older keeps
+        its structure (roles, tool_call ids) but long payloads are replaced by a
+        marker, so the prompt stops growing with every file that was written or read.
+        """
+        tool_positions = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
+        if len(tool_positions) <= self.keep_recent_tool_results:
+            return
+        first_kept_tool = tool_positions[-self.keep_recent_tool_results]
+        cutoff = first_kept_tool
+        for i in range(first_kept_tool - 1, -1, -1):
+            if messages[i].get("role") == "assistant":
+                cutoff = i
+                break
+        for message in messages[:cutoff]:
+            role = message.get("role")
+            if role == "tool":
+                content = message.get("content")
+                if isinstance(content, str) and len(content) > COMPACT_MIN_CHARS:
+                    message["content"] = (
+                        f"[earlier tool output removed to save context: {len(content)} chars]"
+                    )
+            elif role == "assistant" and message.get("tool_calls"):
+                for call in message["tool_calls"]:
+                    function = call.get("function") if isinstance(call, dict) else None
+                    if not isinstance(function, dict):
+                        continue
+                    raw = function.get("arguments")
+                    try:
+                        args = json.loads(raw) if isinstance(raw, str) else raw
+                    except ValueError:
+                        continue
+                    if not isinstance(args, dict):
+                        continue
+                    content = args.get("content")
+                    if isinstance(content, str) and len(content) > COMPACT_MIN_CHARS:
+                        args["content"] = (
+                            f"[earlier file content removed to save context: {len(content)} chars]"
+                        )
+                        function["arguments"] = json.dumps(args, ensure_ascii=False)
 
     def _read_task_text(self, repo: Path, task: dict[str, Any]) -> str:
         return resolve_inside(repo, task["task_file"]).read_text(encoding="utf-8")

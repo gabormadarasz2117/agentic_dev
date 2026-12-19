@@ -365,7 +365,9 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 
 ## D-044 – A reviewer-politika nyitott kérdéseinek döntése
 **Státusz:** Elfogadva (felhasználói döntés, 2026-12-18)
-**Döntés:** (1) minor finding mellett lehet APPROVED, ha a döntés rögzíti; (2) a reviewer olvassa a rejtett acceptance-teszteket, a findingekben a specifikációra hivatkozunk; (3) a `BLOCKED` külön kategória a rework-arány számításában; (4) a rework-határ rögzített: `--max-rework 2`.
+**Döntés:** (1) minor finding mellett lehet APPROVED, ha a döntés rögzíti; (2) a reviewer olvassa a rejtett acceptance-teszteket, a findingekben a specifikációra hivatkozunk; (3) a `BLOCKED` külön kategória a rework-arány számításában; (4) a rework-határ: `--max-rework 3`, a tool-loop lépéslimit: `--max-steps 80`.
+**Módosítás (2026-12-18, felhasználói döntés):** A 4. pont eredetileg rögzített `--max-rework 2` volt, a mérés összehasonlíthatóságáért. A módosítást az indokolja, hogy a TASK-005 3. körös futása `no finish call within 40 steps` hibával állt le (`RUN_FAILED`, a rework-kör nem fejeződött be). Az új értékek: `--max-rework 3`, `--max-steps 80` (a `experiments/run_matrix.py` RUNNER listájában). Ez visszavonja a D-045 1. pontjának rework-határ változtatását is (ott 3-ról 2-re állt). A `--max-steps` módosítása a D-038-at is érinti (ott a 15-ös alapérték és a 40-es mátrix-beállítás szerepelt).
+**Összehasonlíthatóság:** A módosítás előtt indult futások (`--max-rework 2`, `--max-steps 40`) és az utána indulók (`--max-rework 3`, `--max-steps 80`) eltérő feltételek mellett készültek. A rework-arány és a körök eloszlásának összehasonlításakor a két csoportot külön kell kezelni, és a `docs/EXPERIMENT_RESULTS.md`-ben jelölni. A `run_matrix.py` a már meglévő eredményfájlokat kihagyja (`skip`), tehát a korábbi futások nem íródnak felül.
 **Dokumentáció:** `docs/REVIEWER_POLICY.md`.
 
 ---

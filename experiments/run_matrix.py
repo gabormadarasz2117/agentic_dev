@@ -19,7 +19,7 @@ TERMINAL = {"DONE", "BLOCKED", "FAILED"}
 RUNNER = ["python3", "-m", "local_agent.runner", "--backend", "openai",
           "--base-url", "http://localhost:8080/v1", "--model", "qwen4-35b-a3b-balanced",
           "--review-timeout", "3600", "--poll-interval", "1", "--llm-timeout", "500",
-          "--max-tokens", "4096", "--max-steps", "40", "--max-rework", "2", "--sandbox", "docker",
+          "--max-tokens", "4096", "--max-steps", "80", "--max-rework", "3", "--sandbox", "docker",
           "--repo", "."]
 RUN_DEADLINE_S = 4 * 3600
 LOG = MAIN.parent / "experiment-matrix.log"
