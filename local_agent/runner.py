@@ -451,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--poll-interval", type=float, default=1.0)
     parser.add_argument("--test-timeout", type=float, default=120.0)
     parser.add_argument("--llm-timeout", type=float, default=300.0, help="socket timeout per LLM request, seconds")
-    parser.add_argument("--max-tokens", type=int, default=4096, help="generation budget per LLM request")
+    parser.add_argument("--max-tokens", type=int, default=32768, help="output cap per LLM request; the effective value is also bounded by the 128k context window")
     parser.add_argument("--max-steps", type=int, default=80, help="tool-loop step limit per attempt (LLM backend only)")
     parser.add_argument("--api-key-env", default="LOCAL_LLM_API_KEY", help="env var holding the API key, if the server needs one")
     parser.add_argument("--sandbox", choices=SANDBOX_MODES, default="docker", help="run tests in the docker sandbox (default) or on the host")

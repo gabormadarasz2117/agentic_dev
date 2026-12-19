@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
@@ -35,12 +37,20 @@ from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MAX_READ_CHARS = 20000
 API_KEY_ENV = "LOCAL_LLM_API_KEY"
-# Prompt budget below the served context window (131072 tokens): a request whose
-# prompt_tokens exceeds this stops the run with a clear BackendError.
-DEFAULT_CONTEXT_BUDGET_TOKENS = 120_000
+# Context window of the served model (128k). Invariant for every request:
+#   prompt_tokens + max_tokens <= CONTEXT_WINDOW_TOKENS   (docs/ORCHESTRATOR_PLAN.md 2.1)
+CONTEXT_WINDOW_TOKENS = 131072
+CONTEXT_SAFETY_TOKENS = 2048
+MIN_OUTPUT_TOKENS = 4096
+DEFAULT_OUTPUT_CAP_TOKENS = 32768
 # Older tool results and write_file contents longer than this are replaced by a marker.
 COMPACT_MIN_CHARS = 400
 DEFAULT_KEEP_RECENT_TOOL_RESULTS = 8
+# The model server is shared with other work: transient failures are retried with backoff.
+TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
+DEFAULT_RETRIES = 4
+DEFAULT_RETRY_BASE_S = 10.0
+RETRY_MAX_S = 300.0
 
 
 class BackendError(RuntimeError):
@@ -279,11 +289,13 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         max_steps: int = 15,
         timeout_s: float = 300.0,
         test_timeout_s: float = 120.0,
-        max_tokens: int = 4096,
+        max_tokens: int = DEFAULT_OUTPUT_CAP_TOKENS,
         api_key_env: str = API_KEY_ENV,
         sandbox: str = "docker",
-        context_budget_tokens: int = DEFAULT_CONTEXT_BUDGET_TOKENS,
+        context_window_tokens: int = CONTEXT_WINDOW_TOKENS,
         keep_recent_tool_results: int = DEFAULT_KEEP_RECENT_TOOL_RESULTS,
+        retries: int = DEFAULT_RETRIES,
+        retry_base_s: float = DEFAULT_RETRY_BASE_S,
     ) -> None:
         parsed = urllib.parse.urlparse(base_url)
         if parsed.scheme not in ("http", "https") or parsed.hostname not in LOCAL_HOSTS:
@@ -294,8 +306,12 @@ class OpenAICompatibleBackend(LocalAgentBackend):
             raise BackendError("max_steps must be at least 1")
         if max_tokens < 1:
             raise BackendError("max_tokens must be at least 1")
-        if context_budget_tokens < 1:
-            raise BackendError("context_budget_tokens must be at least 1")
+        if context_window_tokens < MIN_OUTPUT_TOKENS + CONTEXT_SAFETY_TOKENS:
+            raise BackendError("context_window_tokens is too small for any output")
+        if retries < 0:
+            raise BackendError("retries must be >= 0")
+        if retry_base_s < 0:
+            raise BackendError("retry_base_s must be >= 0")
         if keep_recent_tool_results < 1:
             raise BackendError("keep_recent_tool_results must be at least 1")
         if sandbox not in SANDBOX_MODES:
@@ -308,9 +324,14 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         self.max_tokens = max_tokens  # per-request generation budget (docs/DECISIONS.md D-026)
         self.api_key_env = api_key_env
         self.sandbox = sandbox  # where the agent's run_tests executes (D-032)
-        self.context_budget_tokens = context_budget_tokens
+        self.context_window_tokens = context_window_tokens
+        self.retries = retries
+        self.retry_base_s = retry_base_s
         self.keep_recent_tool_results = keep_recent_tool_results
         self.last_prompt_tokens: int | None = None  # from the server's usage field
+        self.last_max_tokens: int | None = None  # the max_tokens sent with the last request
+        # (prompt_tokens, message chars) of the last request, to calibrate the next estimate
+        self._calibration: tuple[int, int] | None = None
 
     def run_task(
         self, repo: Path, task: dict[str, Any], feedback: dict[str, Any] | None
@@ -322,8 +343,12 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         ]
         for step in range(1, self.max_steps + 1):
             self._compact_history(messages)
-            response = self._chat(messages)
-            self._check_context_budget(response)
+            max_tokens_sent, sent_chars = self._plan_max_tokens(messages)
+            response = self._chat(messages, max_tokens_sent)
+            self._check_context_budget(response, max_tokens_sent)
+            self.last_max_tokens = max_tokens_sent
+            if self.last_prompt_tokens is not None:
+                self._calibration = (self.last_prompt_tokens, sent_chars)
             message = _extract_message(response)
             tool_calls = message.get("tool_calls") or []
             assistant: dict[str, Any] = {"role": "assistant", "content": message.get("content") or ""}
@@ -347,18 +372,42 @@ class OpenAICompatibleBackend(LocalAgentBackend):
                 messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result})
         raise BackendError(f"no finish call within {self.max_steps} steps")
 
-    def _check_context_budget(self, response: Any) -> None:
-        """Stop the run with a clear error when the prompt exceeds the configured budget."""
+    def _check_context_budget(self, response: Any, max_tokens_sent: int | None = None) -> None:
+        """Stop the run if prompt_tokens + max_tokens exceeds the context window."""
         usage = response.get("usage") if isinstance(response, dict) else None
         prompt_tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
         if not isinstance(prompt_tokens, int):
             return  # the server did not report usage; nothing to check
         self.last_prompt_tokens = prompt_tokens
-        if prompt_tokens > self.context_budget_tokens:
+        if max_tokens_sent is not None and prompt_tokens + max_tokens_sent > self.context_window_tokens:
             raise BackendError(
-                f"context budget exceeded: prompt_tokens={prompt_tokens} "
-                f"> budget {self.context_budget_tokens}"
+                f"context window exceeded: prompt_tokens={prompt_tokens} + "
+                f"max_tokens={max_tokens_sent} > {self.context_window_tokens}"
             )
+
+    def _plan_max_tokens(self, messages: list[dict[str, Any]]) -> tuple[int, int]:
+        """Return (max_tokens for the next request, message chars) under the window invariant.
+
+        The prompt size is estimated from the last reported prompt_tokens plus the characters
+        added since then (about 3 chars per token, conservative for code and Hungarian text).
+        Without a calibration point the whole history is estimated the same way.
+        """
+        chars = len(json.dumps(messages, ensure_ascii=False))
+        if self._calibration is None:
+            estimate = chars // 3
+        else:
+            tokens_at, chars_at = self._calibration
+            estimate = tokens_at + max(0, chars - chars_at) // 3
+        available = self.context_window_tokens - estimate - CONTEXT_SAFETY_TOKENS
+        # refuse only when the window cannot fit the output that was asked for (at least a minimum)
+        floor = min(self.max_tokens, MIN_OUTPUT_TOKENS)
+        if available < floor:
+            raise BackendError(
+                f"context too large: estimated prompt {estimate} tokens leaves {available} "
+                f"for output (minimum {floor})"
+            )
+        max_tokens = min(self.max_tokens, available)
+        return max_tokens, chars
 
     def _compact_history(self, messages: list[dict[str, Any]]) -> None:
         """Shorten old tool results and old write_file contents in place.
@@ -408,7 +457,7 @@ class OpenAICompatibleBackend(LocalAgentBackend):
     def _read_task_text(self, repo: Path, task: dict[str, Any]) -> str:
         return resolve_inside(repo, task["task_file"]).read_text(encoding="utf-8")
 
-    def _chat(self, messages: list[dict[str, Any]]) -> Any:
+    def _chat(self, messages: list[dict[str, Any]], max_tokens: int) -> Any:
         body = json.dumps(
             {
                 "model": self.model,
@@ -416,7 +465,7 @@ class OpenAICompatibleBackend(LocalAgentBackend):
                 "tools": TOOLS,
                 "tool_choice": "auto",
                 "temperature": 0,
-                "max_tokens": self.max_tokens,
+                "max_tokens": max_tokens,
             }
         ).encode("utf-8")
         headers = {"Content-Type": "application/json"}
@@ -426,11 +475,33 @@ class OpenAICompatibleBackend(LocalAgentBackend):
         request = urllib.request.Request(
             f"{self.base_url}/chat/completions", data=body, headers=headers, method="POST"
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except (OSError, ValueError) as exc:
-            raise BackendError(f"LLM request failed: {exc}") from exc
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+                    return json.loads(response.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                # Transient server states (busy, overloaded) are retried; a 400 such as a
+                # context overflow is a permanent error and is reported at once.
+                if exc.code in TRANSIENT_HTTP_CODES and attempt <= self.retries:
+                    self._backoff(attempt, f"HTTP {exc.code}")
+                    continue
+                detail = exc.read()[:300].decode("utf-8", errors="replace") if exc.fp else ""
+                raise BackendError(f"LLM request failed: HTTP {exc.code}: {detail}") from exc
+            except OSError as exc:  # connection errors, read timeouts
+                if attempt <= self.retries:
+                    self._backoff(attempt, type(exc).__name__)
+                    continue
+                raise BackendError(f"LLM request failed after {attempt} attempts: {exc}") from exc
+            except ValueError as exc:  # malformed JSON in the response
+                raise BackendError(f"LLM response is not valid JSON: {exc}") from exc
+
+    def _backoff(self, attempt: int, reason: str) -> None:
+        """Exponential backoff for a transient failure: base * 2^(attempt-1), capped."""
+        delay = min(RETRY_MAX_S, self.retry_base_s * (2 ** (attempt - 1)))
+        self.last_retry = {"attempt": attempt, "reason": reason, "delay_s": delay}
+        time.sleep(delay)
 
     def _execute_tool(
         self, repo: Path, task: dict[str, Any], name: str, args: dict[str, Any]
