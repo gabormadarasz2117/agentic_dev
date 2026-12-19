@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "name": "pilot-tasks-002-005",
+  "description": "The four existing tasks run in sequence on one project workspace (docs/ORCHESTRATOR_PLAN.md, M1 pilot).",
+  "hidden_acceptance": false,
+  "defaults": {
+    "output_cap": 32768,
+    "max_steps": 80,
+    "max_rework": 3,
+    "review_timeout_s": 10000,
+    "max_auto_restarts": 2
+  },
+  "tasks": [
+    {
+      "id": "TASK-002",
+      "title": "Implement parse_duration",
+      "depends_on": [],
+      "fixture": "../../fixtures/task-002",
+      "allowed_paths": ["src/duration.py", "tests/test_duration.py"]
+    },
+    {
+      "id": "TASK-003",
+      "title": "Implement wrap_text",
+      "depends_on": ["TASK-002"],
+      "fixture": "../../fixtures/task-003",
+      "allowed_paths": ["src/wrap.py", "tests/test_wrap.py"]
+    },
+    {
+      "id": "TASK-004",
+      "title": "Implement TTLCache",
+      "depends_on": ["TASK-003"],
+      "fixture": "../../fixtures/task-004",
+      "allowed_paths": ["src/ttl_cache.py", "tests/test_ttl_cache.py"]
+    },
+    {
+      "id": "TASK-005",
+      "title": "Implement dedupe_stable",
+      "depends_on": ["TASK-004"],
+      "fixture": "../../fixtures/task-005",
+      "allowed_paths": ["src/dedupe.py", "tests/test_dedupe.py"]
+    }
+  ]
+}
