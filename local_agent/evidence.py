@@ -19,6 +19,7 @@ from typing import Any
 from local_agent.protocol import read_json
 from local_agent.workspace import (
     WorkspaceError,
+    acceptance_targets,
     failed_tests,
     git_changed_files,
     git_diff_check,
@@ -29,7 +30,6 @@ from local_agent.workspace import (
 from local_agent.sandbox import SANDBOX_MODES, run_sandboxed_pytest
 from local_agent.testcounts import claimed_passed_counts, parse_pytest_counts
 
-ACCEPTANCE_TARGETS = ["tests/test_acceptance.py"]
 
 
 def collect_evidence(repo: Path, task: dict[str, Any], sandbox: str = "docker") -> dict[str, Any]:
@@ -38,7 +38,7 @@ def collect_evidence(repo: Path, task: dict[str, Any], sandbox: str = "docker") 
     changed = git_changed_files(repo)
     violations = scope_violations(changed, task["allowed_paths"])
     diff_ok, diff_output = git_diff_check(repo)
-    acc_code, acc_output = run_sandboxed_pytest(repo, mode=sandbox, targets=ACCEPTANCE_TARGETS)
+    acc_code, acc_output = run_sandboxed_pytest(repo, mode=sandbox, targets=acceptance_targets(task))
     full_code, full_output = run_sandboxed_pytest(repo, mode=sandbox)
     measured = parse_pytest_counts(full_output)
     summary = ""

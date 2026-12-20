@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from local_agent.workspace import (
-    AGENT_HIDDEN_PATHS,
     WorkspaceError,
+    hidden_files_in,
     is_forbidden,
     is_hidden_from_agent,
     list_repo_files,
@@ -522,7 +522,7 @@ class OpenAICompatibleBackend(LocalAgentBackend):
                 return f"ok: wrote {path}"
             if name == "run_tests":
                 code, output = run_sandboxed_pytest(
-                    repo, mode=self.sandbox, timeout_s=self.test_timeout_s, ignore=AGENT_HIDDEN_PATHS
+                    repo, mode=self.sandbox, timeout_s=self.test_timeout_s, ignore=hidden_files_in(repo)
                 )
                 return f"exit_code={code}\n{tail(output, 3000)}"
             if name == "finish":

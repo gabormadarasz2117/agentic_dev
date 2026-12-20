@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from local_agent.workspace import LEGACY_ACCEPTANCE_FILE, WorkspaceError, acceptance_file_for
+
 PROJECT_SCHEMA_VERSION = 1
 STATE_SCHEMA_VERSION = 1
 OUTCOMES = ("DONE", "FAILED", "BLOCKED")
@@ -326,3 +328,60 @@ def record_outcome(project: ProjectDef, state: ProjectState, task_id: str, outco
     state.status = "STOPPED"
     state.stop_reason = f"{task_id}: {outcome} after {st.auto_restarts} automatic restarts: {reason}"
     _decide(state, task_id, "STOP", state.stop_reason, "critical")
+
+
+# --- workspace staging ---------------------------------------------------------
+
+
+def stage_task(project: ProjectDef, task_id: str, repo: Path) -> str:
+    """Copy a task's fixture into the project workspace and return its acceptance file (repo-relative).
+
+    - The fixture's acceptance file is written under the task's own name (tests/test_acceptance_<task>.py),
+      so several tasks can share one workspace.
+    - Every other file is copied. A file that already exists with different content is a conflict and
+      nothing is written, so one task cannot silently overwrite another task's work. Identical files are kept.
+    - .agent/current_task.json is replaced with the task description plus its acceptance_file.
+    """
+    task = project.task(task_id)
+    fixture = project.base_dir / task.fixture
+    repo = Path(repo)
+    spec_path = fixture / ".agent" / "current_task.json"
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ProjectError(f"task {task_id}: cannot read fixture spec {spec_path}: {exc}") from exc
+    if spec.get("task_id") != task_id:
+        raise ProjectError(f"task {task_id}: fixture spec describes {spec.get('task_id')!r}")
+    if sorted(spec.get("allowed_paths", [])) != sorted(task.allowed_paths):
+        raise ProjectError(f"task {task_id}: allowed_paths differ from the fixture spec")
+    try:
+        acceptance_rel = acceptance_file_for(task_id)
+    except WorkspaceError as exc:
+        raise ProjectError(str(exc)) from exc
+
+    plan: list[tuple[Path, str]] = []
+    for src in sorted(p for p in fixture.rglob("*") if p.is_file()):
+        rel = src.relative_to(fixture).as_posix()
+        if rel == ".agent/current_task.json":
+            continue  # written below with the acceptance file name
+        dest_rel = acceptance_rel if rel == LEGACY_ACCEPTANCE_FILE else rel
+        dest = repo / dest_rel
+        if dest.exists() and dest.read_bytes() != src.read_bytes():
+            raise ProjectError(
+                f"task {task_id}: conflict, {dest_rel} already exists with different content"
+            )
+        plan.append((src, dest_rel))
+
+    for src, dest_rel in plan:
+        dest = repo / dest_rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            dest.write_bytes(src.read_bytes())
+
+    spec_dest = repo / ".agent" / "current_task.json"
+    spec_dest.parent.mkdir(parents=True, exist_ok=True)
+    spec_dest.write_text(
+        json.dumps({**spec, "acceptance_file": acceptance_rel}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return acceptance_rel

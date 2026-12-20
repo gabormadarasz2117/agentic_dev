@@ -8,13 +8,17 @@ outside the repository or inside the protected set (see docs/DECISIONS.md D-006)
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-FORBIDDEN_PATHS = (".agent/", ".git/", "local_agent/", "tests/test_acceptance.py")
-# Reviewer-owned tests the local agent's tools must not list, read or run (docs/DECISIONS.md D-027).
-AGENT_HIDDEN_PATHS = ("tests/test_acceptance.py",)
+# Acceptance tests are reviewer-owned: one file per task, named tests/test_acceptance_<task>.py,
+# so several tasks can live side by side in one project workspace (docs/ORCHESTRATOR_PLAN.md 2.2).
+# The legacy single-task name is still recognised for the fixtures of the first harness tasks.
+LEGACY_ACCEPTANCE_FILE = "tests/test_acceptance.py"
+ACCEPTANCE_PREFIX = "tests/test_acceptance_"
+FORBIDDEN_PATHS = (".agent/", ".git/", "local_agent/")
 GIT_TIMEOUT_S = 60
 PYTEST_ARGS = ("-q", "-rfE", "-p", "no:cacheprovider")
 
@@ -51,6 +55,8 @@ def resolve_inside(root: Path, rel: str) -> Path:
 def is_forbidden(rel: str) -> bool:
     """True when rel belongs to the protected set that the local agent may never change."""
     normalized = normalize_rel(rel)
+    if is_acceptance_path(normalized):
+        return True
     for pattern in FORBIDDEN_PATHS:
         if pattern.endswith("/"):
             if normalized.startswith(pattern) or normalized == pattern.rstrip("/"):
@@ -60,9 +66,39 @@ def is_forbidden(rel: str) -> bool:
     return False
 
 
+def is_acceptance_path(rel: str) -> bool:
+    """True for a reviewer-owned acceptance file: the legacy name or tests/test_acceptance_<task>.py."""
+    normalized = normalize_rel(rel)
+    if normalized == LEGACY_ACCEPTANCE_FILE:
+        return True
+    name = normalized[len("tests/"):] if normalized.startswith("tests/") else ""
+    return normalized.startswith(ACCEPTANCE_PREFIX) and normalized.endswith(".py") and "/" not in name
+
+
+def acceptance_file_for(task_id: str) -> str:
+    """The repository-relative acceptance file name of a task, e.g. TASK-002 -> tests/test_acceptance_task_002.py."""
+    slug = re.sub(r"[^a-z0-9]+", "_", str(task_id).lower()).strip("_")
+    if not slug:
+        raise WorkspaceError(f"cannot derive an acceptance file name from task id {task_id!r}")
+    return f"{ACCEPTANCE_PREFIX}{slug}.py"
+
+
+def acceptance_targets(task: dict) -> list[str]:
+    """The acceptance file a task's evidence runs, from its current_task.json (legacy name by default)."""
+    target = task.get("acceptance_file") or LEGACY_ACCEPTANCE_FILE
+    if not is_acceptance_path(target):
+        raise WorkspaceError(f"acceptance_file is not an acceptance path: {target!r}")
+    return [normalize_rel(target)]
+
+
 def is_hidden_from_agent(rel: str) -> bool:
-    """True when the agent's tools must not list, read or run rel (D-027)."""
-    return normalize_rel(rel) in AGENT_HIDDEN_PATHS
+    """True when the agent's tools must not list, read or run rel (D-027): every acceptance file."""
+    return is_acceptance_path(rel)
+
+
+def hidden_files_in(repo: Path) -> list[str]:
+    """The acceptance files that exist in this repository, to exclude from an agent's test run."""
+    return sorted(p for p in list_repo_files(repo) if is_hidden_from_agent(p))
 
 
 def scope_violations(changed_files: list[str], allowed_paths: list[str]) -> list[str]:
