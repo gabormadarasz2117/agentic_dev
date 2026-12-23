@@ -8,6 +8,7 @@ critical stop).
 Per task:
 - first attempt: the fixture is staged (stage_task) and committed as a checkpoint;
 - a restart discards the failed attempt by resetting to that checkpoint;
+- a live attempt (the runner is still waiting for review) is reattached, not restarted;
 - a DONE attempt is committed, so the next task builds on it (integration).
 
 Review is still manual in M1: the runner waits in WAITING_FOR_REVIEW and the reviewer submits
@@ -46,6 +47,7 @@ RUNTIME_FILES = ("state.json", "events.jsonl", "claude_review.json", "review_evi
 RUNTIME_DIRS = ("logs", "factory")
 GIT_IDENTITY = ("-c", "user.name=orchestrator", "-c", "user.email=orchestrator@local")
 TERMINATE_WAIT_S = 60
+TERMINAL_RUNNER_STATUSES = ("DONE", "BLOCKED", "FAILED")
 
 Launcher = Callable[[list[str], Path, Path], Any]
 
@@ -55,7 +57,7 @@ class RunSettings:
     base_url: str = "http://localhost:8080/v1"
     model: str = "qwen4-35b-a3b-balanced"
     sandbox: str = "docker"
-    llm_timeout_s: float = 500.0
+    llm_timeout_s: float = 1500.0  # a 32k output at ~30 tok/s needs ~1000 s; 500 s cut legitimate work
     poll_s: float = 2.0
     review_timeout_s: float = 10000.0
     output_cap: int = 32768
@@ -131,14 +133,24 @@ def terminal_outcome(events: list[dict[str, Any]]) -> tuple[str, str] | None:
     return None
 
 
+def attempt_in_progress(repo: Path, run_id: str) -> bool:
+    """True when the workspace's runner state belongs to this run and no outcome has been reached yet."""
+    agent = Path(repo) / ".agent"
+    try:
+        runner_state = json.loads((agent / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if runner_state.get("run_id") != run_id or runner_state.get("status") in TERMINAL_RUNNER_STATUSES:
+        return False
+    return terminal_outcome(read_events(agent / "events.jsonl")) is None
+
+
 # --- workspace -----------------------------------------------------------------
 
 
 def _git(repo: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", *GIT_IDENTITY, *args] if args and args[0] == "commit" else ["git", *args],
-        cwd=str(repo), capture_output=True, text=True,
-    )
+    cmd = ["git", *GIT_IDENTITY, *args] if args and args[0] == "commit" else ["git", *args]
+    result = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True)
     if result.returncode != 0:
         raise ProjectError(f"git {' '.join(args)} failed in {repo}: {result.stderr.strip()}")
     return result.stdout
@@ -191,7 +203,9 @@ def archive_attempt(repo: Path, dest: Path) -> None:
 
 
 def _spec_run_id(project: ProjectDef, task_id: str) -> str:
-    spec = json.loads((project.base_dir / project.task(task_id).fixture / ".agent" / "current_task.json").read_text(encoding="utf-8"))
+    spec = json.loads(
+        (project.base_dir / project.task(task_id).fixture / ".agent" / "current_task.json").read_text(encoding="utf-8")
+    )
     return str(spec["run_id"])
 
 
@@ -215,7 +229,9 @@ def execute_attempt(
     log_path: Path,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[str, str]:
-    """Run one runner process and return its outcome (DONE, BLOCKED or FAILED) with the reason."""
+    """Run one runner process and return its outcome (DONE, BLOCKED or FAILED) with the reason.
+
+    The runner resumes from the workspace's runner state when there is one (a reattached attempt)."""
     events_path = Path(repo) / ".agent" / "events.jsonl"
     proc = launch(runner_command(settings, repo), HARNESS_ROOT, log_path)
     try:
@@ -234,6 +250,29 @@ def execute_attempt(
         raise
 
 
+def _finish_attempt(
+    project: ProjectDef,
+    state: ProjectState,
+    state_path: Path,
+    repo: Path,
+    settings: RunSettings,
+    launch: Launcher,
+    archive_root: Path,
+    sleep: Callable[[float], None],
+    tid: str,
+) -> None:
+    """Run (or reattach to) the current attempt of a task and record its outcome."""
+    task_state = state.tasks[tid]
+    run_id = _spec_run_id(project, tid)
+    attempt_dir = Path(archive_root) / f"{run_id}-attempt{task_state.attempts}"
+    outcome, reason = execute_attempt(repo, settings, launch, attempt_dir / "runner.log", sleep=sleep)
+    archive_attempt(repo, attempt_dir)
+    if outcome == "DONE":
+        checkpoint(repo, f"{tid} DONE")
+    record_outcome(project, state, tid, outcome, reason)
+    save_state(state_path, state)
+
+
 # --- the project loop ----------------------------------------------------------
 
 
@@ -250,11 +289,22 @@ def run_project(
     """Run the project to DONE or STOPPED. The state is saved after every change."""
     repo = Path(repo)
     state_path = Path(state_path)
-    ensure_workspace(repo)
     state = load_state(state_path, project) or new_state(project)
-    prepare_resume(state)
+    live = [
+        tid for tid, st in state.tasks.items()
+        if st.status == "RUNNING" and attempt_in_progress(repo, _spec_run_id(project, tid))
+    ]
+    prepare_resume(state, keep=live)
+    if not live and any(st.status == "PENDING" and st.attempts > 0 for st in state.tasks.values()):
+        # an interrupted or failed attempt is still in the workspace: discard it before the clean check
+        _git(repo, "rev-parse", "--is-inside-work-tree")
+        restore_checkpoint(repo)
+    if not live:
+        ensure_workspace(repo)
     save_state(state_path, state)
     try:
+        for tid in live:  # a runner attempt that was alive when the driver stopped: reattach, do not restart
+            _finish_attempt(project, state, state_path, repo, settings, launch, archive_root, sleep, tid)
         while True:
             tid = next_task(project, state)
             if tid is None:
@@ -269,17 +319,9 @@ def run_project(
             reset_runtime(repo)
             mark_started(state, tid, run_id)
             save_state(state_path, state)
-            attempt_dir = Path(archive_root) / f"{run_id}-attempt{task_state.attempts}"
-            outcome, reason = execute_attempt(
-                repo, settings, launch, attempt_dir / "runner.log", sleep=sleep
-            )
-            archive_attempt(repo, attempt_dir)
-            if outcome == "DONE":
-                checkpoint(repo, f"{tid} DONE")
-            record_outcome(project, state, tid, outcome, reason)
-            save_state(state_path, state)
+            _finish_attempt(project, state, state_path, repo, settings, launch, archive_root, sleep, tid)
     except KeyboardInterrupt:
-        # the attempt was stopped; its task stays RUNNING and resumes without a charged restart
+        # the attempt was stopped; its task stays RUNNING and is reattached or resumed on the next start
         save_state(state_path, state)
         raise
     return state

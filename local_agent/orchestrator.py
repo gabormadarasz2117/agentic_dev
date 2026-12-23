@@ -19,7 +19,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from local_agent.workspace import LEGACY_ACCEPTANCE_FILE, WorkspaceError, acceptance_file_for
 
@@ -278,9 +278,14 @@ def next_task(project: ProjectDef, state: ProjectState) -> str | None:
     return None
 
 
-def prepare_resume(state: ProjectState) -> list[str]:
-    """After an interruption a RUNNING task is not finished: it goes back to PENDING (no restart is charged)."""
-    interrupted = [tid for tid, st in state.tasks.items() if st.status == "RUNNING"]
+def prepare_resume(state: ProjectState, keep: Iterable[str] = ()) -> list[str]:
+    """After an interruption a RUNNING task is not finished: it goes back to PENDING (no restart is charged).
+
+    Tasks listed in ``keep`` still have a live runner attempt in the workspace; they stay RUNNING and are
+    reattached by the driver instead of being restarted.
+    """
+    kept = set(keep)
+    interrupted = [tid for tid, st in state.tasks.items() if st.status == "RUNNING" and tid not in kept]
     for tid in interrupted:
         state.tasks[tid].status = "PENDING"
         _decide(state, tid, "RESUME", "run was interrupted before an outcome", "automatic")

@@ -10,9 +10,19 @@ from pathlib import Path
 
 import pytest
 
-from local_agent.orchestrator import ProjectError, load_project, load_state, prepare_resume
+from local_agent.orchestrator import (
+    ProjectError,
+    load_project,
+    load_state,
+    mark_started,
+    new_state,
+    prepare_resume,
+    save_state,
+    stage_task,
+)
 from local_agent.orchestrator_run import (
     RunSettings,
+    checkpoint,
     run_project,
     runner_command,
     settings_from_project,
@@ -221,6 +231,64 @@ def test_interruption_then_resume_continues_without_a_charged_restart(tmp_path):
     assert state.tasks["TASK-A"].attempts == 2
     assert state.tasks["TASK-A"].auto_restarts == 0
     assert any(d["action"] == "RESUME" for d in state.decisions)
+
+
+def test_resume_discards_a_dirty_interrupted_attempt(tmp_path):
+    """The pilot case: the driver was stopped while the attempt had already changed the workspace."""
+    project = load_project(_project(tmp_path, ["TASK-A"]))
+    repo = _init_repo(tmp_path / "workspace")
+    state_path = tmp_path / "state" / "project_state.json"
+    archive = tmp_path / "state" / "archive"
+
+    class InterruptAfterWriting(Scripted):
+        def __call__(self, cmd, cwd, log_path):
+            workdir = Path(cmd[cmd.index("--repo") + 1])
+            (workdir / "src").mkdir(exist_ok=True)
+            (workdir / "src" / "task-a.py").write_text("HALF DONE\n", encoding="utf-8")
+            (workdir / "src" / "stray.py").write_text("stray\n", encoding="utf-8")
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_project(project, repo, state_path, settings_from_project(project),
+                    archive_root=archive, launch=InterruptAfterWriting({}), sleep=lambda s: None)
+    assert (repo / "src" / "task-a.py").exists()  # the workspace is dirty now
+
+    scripts = {"TASK-A": [{"write": {"src/task-a.py": "GOOD = 1\n"}, **DONE}]}
+    state = run_project(project, repo, state_path, settings_from_project(project),
+                        archive_root=archive, launch=Scripted(scripts), sleep=lambda s: None)
+    assert state.status == "DONE"
+    assert (repo / "src" / "task-a.py").read_text(encoding="utf-8") == "GOOD = 1\n"
+    assert not (repo / "src" / "stray.py").exists()
+
+
+def test_live_attempt_is_reattached_not_restarted(tmp_path):
+    """The pilot case: the driver stopped while a runner attempt was waiting for review."""
+    project = load_project(_project(tmp_path, ["TASK-A"]))
+    repo = _init_repo(tmp_path / "workspace")
+    state_path = tmp_path / "state" / "project_state.json"
+    archive = tmp_path / "state" / "archive"
+    stage_task(project, "TASK-A", repo)
+    checkpoint(repo, "stage TASK-A")
+    state = new_state(project)
+    mark_started(state, "TASK-A", "poc-task-a")
+    save_state(state_path, state)
+    # the live attempt: work in progress, runner state waiting for review, no terminal event yet
+    (repo / "src").mkdir(exist_ok=True)
+    (repo / "src" / "task-a.py").write_text("LIVE = 1\n", encoding="utf-8")
+    agent = repo / ".agent"
+    (agent / "state.json").write_text(
+        json.dumps({"run_id": "poc-task-a", "status": "WAITING_FOR_REVIEW"}), encoding="utf-8"
+    )
+    (agent / "events.jsonl").write_text(json.dumps({"type": "WAITING_FOR_REVIEW"}) + "\n", encoding="utf-8")
+
+    launcher = Scripted({"TASK-A": [{"events": [{"type": "RUN_COMPLETED", "final_status": "DONE", "reason": "approved"}]}]})
+    result = run_project(project, repo, state_path, settings_from_project(project),
+                         archive_root=archive, launch=launcher, sleep=lambda s: None)
+    assert result.status == "DONE"
+    assert result.tasks["TASK-A"].attempts == 1  # the same attempt, not a restart
+    assert (repo / "src" / "task-a.py").read_text(encoding="utf-8") == "LIVE = 1\n"  # the live work was kept
+    assert launcher.calls == ["TASK-A"]
+    assert not any(d["action"] == "RESUME" for d in result.decisions)
 
 
 def test_resume_of_a_finished_project_runs_nothing(tmp_path):
