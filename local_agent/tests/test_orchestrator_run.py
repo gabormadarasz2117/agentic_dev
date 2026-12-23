@@ -312,6 +312,64 @@ def test_dirty_workspace_is_refused_before_anything_runs(tmp_path):
     assert launcher.calls == []
 
 
+def _add_tracked(repo: Path, rel: str, text: str) -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", f"add {rel}")
+
+
+def test_prune_keeps_only_kept_paths_and_runs_once(tmp_path):
+    from local_agent.orchestrator_run import prune_workspace
+
+    repo = _init_repo(tmp_path / "workspace")
+    _add_tracked(repo, "legacy/old.py", "old\n")
+    _add_tracked(repo, "src/__init__.py", "")
+    keep = ("README.md", ".gitignore", "src/__init__.py")
+    removed = prune_workspace(repo, keep)
+    assert removed == ["legacy/old.py"]
+    assert not (repo / "legacy" / "old.py").exists()
+    assert (repo / "src" / "__init__.py").exists() and (repo / "README.md").exists()
+    assert _git(repo, "log", "--format=%s").splitlines()[0].startswith("project baseline")
+    head = _git(repo, "rev-parse", "HEAD")
+    assert prune_workspace(repo, keep) == []  # nothing left to remove: no new commit
+    assert _git(repo, "rev-parse", "HEAD") == head
+
+
+def test_fresh_project_prunes_inherited_files_before_its_first_task(tmp_path):
+    project = load_project(_project(tmp_path, ["TASK-A"]))
+    repo = _init_repo(tmp_path / "workspace")
+    _add_tracked(repo, "tests/test_acceptance.py", "def test_legacy():\n    assert False\n")
+    _add_tracked(repo, "src/text_utils.py", "def normalize(x):\n    return x\n")
+    _add_tracked(repo, "src/__init__.py", "")
+    state_path = tmp_path / "state" / "project_state.json"
+    scripts = {"TASK-A": [{"write": {"src/task-a.py": "A = 1\n"}, **DONE}]}
+    state = run_project(project, repo, state_path, settings_from_project(project),
+                        archive_root=tmp_path / "state" / "archive", launch=Scripted(scripts), sleep=lambda s: None)
+
+    assert state.status == "DONE"
+    tracked = _git(repo, "ls-files").split()
+    assert "tests/test_acceptance.py" not in tracked and "src/text_utils.py" not in tracked
+    assert "src/__init__.py" in tracked and "src/task-a.py" in tracked
+    assert any(d["action"] == "PRUNE" for d in state.decisions)
+    assert "project baseline" in _git(repo, "log", "--format=%s")
+
+
+def test_prune_is_not_repeated_on_resume(tmp_path):
+    project = load_project(_project(tmp_path, ["TASK-A"]))
+    repo = _init_repo(tmp_path / "workspace")
+    _add_tracked(repo, "legacy/old.py", "old\n")
+    state_path = tmp_path / "state" / "project_state.json"
+    run_project(project, repo, state_path, settings_from_project(project),
+                archive_root=tmp_path / "state" / "archive", launch=Scripted({}), sleep=lambda s: None)
+    log_before = _git(repo, "log", "--format=%s")
+    again = run_project(project, repo, state_path, settings_from_project(project),
+                        archive_root=tmp_path / "state" / "archive", launch=Scripted({}), sleep=lambda s: None)
+    assert again.status == "DONE"
+    assert _git(repo, "log", "--format=%s") == log_before
+
+
 def test_prepare_resume_is_used_by_the_driver(tmp_path):
     # the driver turns an interrupted RUNNING task back into PENDING; the core does the same
     project = load_project(_project(tmp_path, ["TASK-A"]))

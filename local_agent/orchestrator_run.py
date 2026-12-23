@@ -18,6 +18,7 @@ the decision through the factory MCP. This driver only observes the events.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import shutil
 import subprocess
@@ -31,6 +32,7 @@ from local_agent.orchestrator import (
     ProjectDef,
     ProjectError,
     ProjectState,
+    is_fresh,
     load_project,
     load_state,
     mark_started,
@@ -38,6 +40,7 @@ from local_agent.orchestrator import (
     next_task,
     prepare_resume,
     record_outcome,
+    record_pruned,
     save_state,
     stage_task,
 )
@@ -184,6 +187,28 @@ def restore_checkpoint(repo: Path) -> None:
     _git(repo, "clean", "-fdq", "-e", ".agent")
 
 
+def is_kept(path: str, keep: tuple[str, ...]) -> bool:
+    """A tracked path stays in a fresh project workspace when a keep pattern matches it (fnmatch semantics)."""
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in keep)
+
+
+def prune_workspace(repo: Path, keep: tuple[str, ...]) -> list[str]:
+    """Remove the inherited tracked files a project does not keep, in one commit. Returns the removed paths.
+
+    The harness repository a workspace is cloned from carries files of earlier work (for example the
+    TASK-001 acceptance test). They would break the project's full-suite gate, so a fresh project starts
+    from the kept set only. Nothing outside the kept set is needed by the project's own fixtures, which
+    are staged afterwards.
+    """
+    repo = Path(repo)
+    removed = [p for p in _git(repo, "ls-files").splitlines() if p and not is_kept(p, keep)]
+    if not removed:
+        return []
+    _git(repo, "rm", "-q", "--", *removed)
+    _git(repo, "commit", "-q", "-m", f"project baseline: remove {len(removed)} inherited path(s) not kept by the project")
+    return removed
+
+
 def reset_runtime(repo: Path) -> None:
     """Remove the previous attempt's runner state so a new runner can start (the task spec stays)."""
     agent = Path(repo) / ".agent"
@@ -301,6 +326,10 @@ def run_project(
         restore_checkpoint(repo)
     if not live:
         ensure_workspace(repo)
+        if is_fresh(state):
+            removed = prune_workspace(repo, project.workspace_keep)
+            if removed:
+                record_pruned(state, removed)
     save_state(state_path, state)
     try:
         for tid in live:  # a runner attempt that was alive when the driver stopped: reattach, do not restart

@@ -37,6 +37,9 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+DEFAULT_WORKSPACE_KEEP: tuple[str, ...] = (".agent/*", ".gitignore", "README.md", "pyproject.toml", "src/__init__.py")
+
+
 class ProjectError(ValueError):
     """The project definition or the stored state is invalid."""
 
@@ -57,6 +60,7 @@ class ProjectDef:
     defaults: dict[str, Any]
     hidden_acceptance: bool
     base_dir: Path
+    workspace_keep: tuple[str, ...] = ()  # fnmatch patterns of tracked paths a fresh workspace keeps
 
     def task(self, task_id: str) -> TaskDef:
         for t in self.tasks:
@@ -153,6 +157,7 @@ def load_project(path: Path) -> ProjectDef:
     hidden = data.get("hidden_acceptance", False)
     if not isinstance(hidden, bool):
         raise ProjectError("project: 'hidden_acceptance' must be true or false")
+    keep = _require_str_list(data, "workspace_keep", "project", non_empty=False) if "workspace_keep" in data else DEFAULT_WORKSPACE_KEEP
 
     raw_tasks = data.get("tasks")
     if not isinstance(raw_tasks, list) or not raw_tasks:
@@ -188,6 +193,7 @@ def load_project(path: Path) -> ProjectDef:
         defaults=defaults,
         hidden_acceptance=hidden,
         base_dir=base_dir,
+        workspace_keep=keep,
     )
     topo_order(project.tasks)  # validates dependencies and detects cycles
     return project
@@ -390,3 +396,23 @@ def stage_task(project: ProjectDef, task_id: str, repo: Path) -> str:
         encoding="utf-8",
     )
     return acceptance_rel
+
+
+# --- workspace hygiene ---------------------------------------------------------
+
+
+def is_fresh(state: ProjectState) -> bool:
+    """True before the project's first attempt: no task has started and no prune was recorded yet."""
+    if any(d.get("action") == "PRUNE" for d in state.decisions):
+        return False
+    return all(st.attempts == 0 for st in state.tasks.values())
+
+
+def record_pruned(state: ProjectState, removed: list[str]) -> None:
+    _decide(
+        state,
+        None,
+        "PRUNE",
+        f"removed {len(removed)} inherited path(s) not kept by the project: {', '.join(removed[:20])}",
+        "automatic",
+    )
