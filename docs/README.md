@@ -34,3 +34,10 @@ számai (tesztszám, státusz) az akkori állapotot tükrözik, nem a mait.
 
 A repó gyökerében lévő `README.md` a telepítést, a futtatási módokat és a tesztelést írja le.
 A projekt-definíciók a `projects/` mappában vannak, a fixture-ök a `fixtures/` mappában.
+
+## Megjegyzés a commit-hash-ekről
+
+A repó előzményeit a nyilvánosság előtt átírtuk (D-054): az acceptance-tesztek eltávolítása és a személyes
+útvonalak általánosítása miatt minden commit új hash-t kapott. A dokumentumokban szereplő commit-hash-ek
+(például a pilot-fázis `fd40c05`, `bea3790`, `a47fa23`) a módosítás előtti előzményre vonatkoznak. A
+tartalom ugyanaz, a történetben a megfelelő commit a commit-üzenet alapján azonosítható.
