@@ -1,54 +1,59 @@
 # Milestone-ok
 
-A terv (`desktop_commander_agentic_workflow_poc_plan.md`) fázisait a következő milestone-ok
-fedik le. A státusz a valós, ebben a környezetben futtatott ellenőrzésekre épül.
-Utolsó szinkron: 2026-12-17 (D-039 és P6 részleges lezárása után).
+Két párhuzamos vonal van: a **PoC-harness** (a ciklus alapjai, a reviewer és a helyi agent) és az
+**autonóm factory** (projekt-szintű vezérlő, `docs/ORCHESTRATOR_PLAN.md`). Az alábbi státusz a valódi,
+ebben a repóban futtatott ellenőrzésekre épül.
 
-Jelmagyarázat: ✅ kész és ellenőrzött · ⚠️ kész, de csak részben ellenőrzött · ⏸️ a felhasználó gépén végezhető (lásd `OPEN_ITEMS.md`)
+Utolsó szinkron: 2026-12-23 (pilot projekt lezárva, munkafa-tisztítás commitolva).
 
-## Milestone-tábla
+Jelmagyarázat: ✅ kész és ellenőrzött · ⚠️ kész, de részben ellenőrzött · ⏳ nyitott
 
-| Milestone | Terv-fázis | Tartalom | Státusz | Bizonyíték |
-|---|---|---|---|---|
-| M0 – Bootstrap | (előkészítés) | repo-struktúra, `task.md`, TODO stub, védett acceptance-tesztek, baseline commit | ✅ | `git log`: baseline commit; 8 várt bukás a baseline-on |
-| M1 – Protokoll | 1 | állapotátmenetek, eseménynapló, review-séma, atomikus I/O | ✅ | `local_agent/tests/test_protocol.py` (zöld) |
-| M2 – Workspace és biztonság | 1, 2 | útvonalbiztonság, scope, git- és pytest-burkolók, symlink-védelem | ✅ | `test_workspace.py` (zöld) |
-| M3 – Backendek | 2, 4 | `MockBackend`, `OpenAICompatibleBackend` (localhost-only, tool-loop), `--max-steps` | ✅ | `test_backend.py` (zöld); valódi modellel: P4, TASK-002–005 (`FUNCTIONAL_REWORK_ATTEMPTS.md`) |
-| M4 – Runner | 2, 5 | állapotgép, review-várakozás, rework-határ, folytathatóság, digest-védelem | ✅ | `test_runner.py` (zöld) |
-| M5 – Független evidence | 3 (előkészítés) | `local_agent.evidence` CLI, reviewer-bizonyítékcsomag | ✅ | `test_e2e.py::test_evidence_*`; kézi futtatás a baseline-on |
-| M6 – Automatizált teljes ciklus | 2, 3 | e2e: alfolyamat, stdout-protokoll, review-fájl, rework, `DONE` | ⚠️ az e2e reviewere szabályalapú; a valódi reviewerrel mért ciklus: P3, TASK-005 | `test_e2e.py::test_full_review_cycle_ends_done` (zöld) |
-| M7 – Átnézés és keményítés | 6 (részben) | független átnézés, 7 hiba javítása, 3 kockázat-kategória, dokumentáció | ✅ | `REVIEW.md`, `DECISIONS.md` |
-| M8 – Élő környezet | 0, 3, 4, 5, 6 | Desktop Commander, valódi Claude-review, valódi LLM, megszakítás-kísérlet, shell-szűkítés | ⚠️ P0, P3, P4 kész; P5 (megszakítás) és P6 (DC-shell konfiguráció) nyitott | `OPEN_ITEMS.md` |
+## A. PoC-harness
 
-## Fázisonként röviden
+| Milestone | Tartalom | Státusz | Bizonyíték |
+|---|---|---|---|
+| A0 – Bootstrap | repo-struktúra, `task.md`, TASK-001 baseline | ✅ | `git log` (baseline commit) |
+| A1 – Protokoll | állapotátmenetek, eseménynapló, review-séma, atomikus I/O | ✅ | `local_agent/tests/test_protocol.py` |
+| A2 – Workspace és biztonság | útvonalbiztonság, scope, git- és pytest-burkolók, digest-védelem | ✅ | `test_workspace.py` |
+| A3 – Backendek | `MockBackend`, `OpenAICompatibleBackend` (csak localhost), tool-loop | ✅ | `test_backend.py`; valódi modell: P4, TASK-002–005 |
+| A4 – Runner | állapotgép, review-várakozás, rework-határ, folytathatóság | ✅ | `test_runner.py` |
+| A5 – Független evidence | `local_agent.evidence`, mért tesztszám, scope-ellenőrzés | ✅ | `test_evidence.py` |
+| A6 – Automatizált ciklus | e2e (szabályalapú reviewer) | ✅ | `test_e2e.py` |
+| A7 – Valódi reviewer | Claude a factory-n keresztül (`submit_review`) | ✅ | P3, TASK-002–005, pilot |
+| A8 – Élő környezet | Desktop Commander, valódi LLM, megszakítás, host-sandbox gate | ✅ | P0, P4, P5, P6 (`OPEN_ITEMS.md`) |
 
-- **0. fázis – DC-képesség:** kész (P0, `PHASE0_REPORT.md`).
-- **1. fázis – protokoll és teszt-projekt:** kész.
-- **2. fázis – mock runner:** kész. A `MockBackend` két körös viselkedése (ASCII → Unicode) reprodukálható.
-- **3. fázis – Claude-integráció aktív turnön belül:** a valódi review-ciklus mérése megtörtént (P3, `P3_REPORT.md`). A poll-költség pontos mérése nyitott.
-- **4. fázis – valódi lokális LLM:** kész. Valódi modell: P4 (teljes ciklus), P4b és TASK-002–005 (rework, funkcionális és tesztlefedettségi).
-- **5. fázis – tétlen állapot és újraindítás:** a folytathatóság mechanizmusa tesztelt. A valódi megszakítási kísérlet (P5) nyitott.
-- **6. fázis – stabilizálás és értékelés:** részben kész. A host-sandbox gate elkészült (D-039), a DC-shell konfiguráció szűkítése döntésre vár, az értékelési mérések (ismételt futások) nyitottak.
+## B. Autonóm factory (orchestrator)
 
-## Elfogadási kritériumok (terv 14. pont) – állapot
+| Milestone | Tartalom | Státusz | Bizonyíték |
+|---|---|---|---|
+| M1 – Projekt-vezérlő | projekt-definíció (JSON), függőségi sorrend, atomi állapot, döntési szabályok (automatikus újraindítás, kritikus STOP), taskonkénti runner-attempt, checkpoint/restart, reattach élő próbálkozásra, munkafa-tisztítás, task-onkénti acceptance-fájlnevek, 128k kontextuskeret, megosztott szerver backoff | ✅ (pilot lezárva) | `local_agent/orchestrator.py`, `orchestrator_run.py`, 52+ teszt; pilot: `DONE` mind a négy task |
+| M2 – Tartós review-sor | review-csomag fájlban, reviewer-folytatás, döntésvesztés nélküli timeout-kezelés | ⏳ | a review jelenleg a beszélgetésben, kézzel adott `submit_review`; a findingek újraindításkor elvesznek |
+| M3 – Felügyelő | hurok-detektálás (`LLM_CALL` esemény), stall-detektálás, automatikus helyreállítás a büdzsén belül | ⏳ | a 2026-12-23-i hurok (időtúllépéses rework) kézzel lett kezelve |
+| M4 – Tervező | terv → task-specifikáció és acceptance-generálás, spec-review kapu | ⏳ | — |
+| M5 – Projekt-szintű teszt és mérés | integrációs gate minden task után, automatikus riport, mérési mód (`hidden_acceptance`) | ⏳ | az integrációs gate a teljes suite miatt részben működik (a munkafa tisztasága kell hozzá) |
+
+**Pilot (M1 ellenőrzése):** `projects/pilot/project.json`, TASK-002 → 003 → 004 → 005, mind a négy `DONE`,
+`PROJECT_DONE` döntés rögzítve. Részletek: `EXPERIMENT_RESULTS.md`, "Pilot" szakasz.
+
+## Fázisok (a PoC-terv szerint)
+
+- **0 – DC-képesség:** kész (P0).
+- **1 – protokoll és teszt-projekt:** kész.
+- **2 – mock runner:** kész.
+- **3 – Claude-integráció aktív turnön belül:** kész (P3), a poll-költség pontos mérése nyitott.
+- **4 – valódi lokális LLM:** kész (P4, TASK-002–005).
+- **5 – megszakítás és folytatás:** kész (P5, D-040, D-041).
+- **6 – stabilizálás:** részben kész (host-sandbox gate, D-039; P6 lezárva a jelenlegi DC-konfigurációval).
+
+## Elfogadási kritériumok (terv 14. pont)
 
 | Kritérium | Állapot |
 |---|---|
-| Desktop Commander eszközei elérhetők és tartós folyamat indítható | ✅ (P0) |
-| Lokális agent kódot módosít és eseményt publikál | ✅ mock és valódi LLM-mel (P4, TASK-002–005) |
-| Claude diff-alapú review-t ír | ✅ valódi reviewerrel (P3, TASK-005) |
-| Legalább egy `CHANGES_REQUESTED → rework → APPROVED` kör sikeres | ✅ automatizált e2e-ben; ✅ valódi modellel és reviewerrel (TASK-005, 2 kör) |
-| `DONE` csak jóváhagyás után áll be | ✅ (D-003, tesztelve; TASK-005-ben is) |
-| Nincs külön Controller folyamat | ✅ (a runner egy folyamat, a reviewer nem Controller) |
-| Megszakítás után folytatható | ✅ mechanizmus tesztelve; ⏸️ valódi megszakítás (P5) |
-
-## Időrend (a munkamenet alapján)
-
-1. Környezet-ellenőrzés, pytest telepítés.
-2. Projektváz, TASK-001 baseline, védett acceptance-tesztek.
-3. Protokoll, workspace, backendek, runner, evidence.
-4. Tesztek: 69 → 72 → 73 → 113 → 114 (a hibajavítások, a lépéslimit és a host-gate tesztjeivel együtt).
-5. Független átnézés és hibajavítás (F1–F7).
-6. Dokumentáció: döntési napló, milestone-ok, nyitott pontok, README, tesztjelentés.
-7. Valódi LLM-futások: P4, P4b, TASK-002–005 (2026-12-15–17).
-8. Harness-bővítések: `--max-steps` (D-038), host-sandbox gate (D-039).
+| Desktop Commander eszközei elérhetők és tartós folyamat indítható | ✅ |
+| Lokális agent kódot módosít és eseményt publikál | ✅ valódi LLM-mel |
+| Claude diff-alapú review-t ír | ✅ |
+| Legalább egy `CHANGES_REQUESTED → rework → APPROVED` kör | ✅ |
+| `DONE` csak jóváhagyás után áll be | ✅ |
+| Nincs külön Controller folyamat a task-szintű futáshoz | ⚠️ a projekt-vezérlő (orchestrator) külön folyamat, a task-futás a runner |
+| Megszakítás után folytatható | ✅ (valódi megszakítás is) |
+| Több taskos projekt emberi beavatkozás nélkül | ⚠️ a pilot egyetlen parancsra lefutott, de volt kézi beavatkozás (lásd `EXPERIMENT_RESULTS.md`) |

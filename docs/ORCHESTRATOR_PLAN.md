@@ -1,6 +1,6 @@
 # Autonóm software factory: projekt-vezérlő terv
 
-**Státusz:** jóváhagyva és módosítva (2026-12-19), a végrehajtás még nem kezdődött el.
+**Státusz:** M1 megvalósítva (2026-12-23), a pilot projekt lezárva (`PROJECT_DONE`). M2–M5 nyitott. Részletek: `MILESTONES.md` B szakasz, `OPEN_ITEMS.md` O1–O9.
 **Cél:** egy high-level tervből (projekt-definíció) a rendszer önállóan implementál, tesztel és integrál. Emberi beavatkozás csak kritikus esetben történik.
 
 ## 1. Alapelvek
@@ -129,3 +129,26 @@ High-level tervből task-specifikáció és acceptance-teszt. A specifikációt 
 
 1. A gondolkodási keret viselkedése nagy kimenetnél (M1 mérés).
 2. A szerver tokenizáló végpontja elérhető-e, pontosabb `prompt_tokens` becsléshez (M1 ellenőrzés).
+
+
+---
+
+## 5. Megvalósítási állapot (2026-12-23)
+
+| Terv | Megvalósítás | Dokumentáció |
+|---|---|---|
+| 2.1 kontextuskeret (`prompt + max_tokens <= 131072`, dinamikus kimenet, 32768 plafon) | kész, tesztelt, valódi futásban nem mért | D-047, `OPEN_ITEMS.md` O5–O6 |
+| 2.2 acceptance: látható alapértelmezés, rejtés csak mérési módban | a fájlnevek task-onként kész; a mérési mód nincs implementálva | D-049, O4 |
+| 2.3 factory MCP egy munkafához | kész, a Desktop-konfiguráció egyszeri kézi lépés | D-052, O8 |
+| 3.1 projekt-definíció | kész, JSON (nem YAML), `workspace_keep` mezővel | D-050, D-051 |
+| 3.2 vezérlő: állapot, sorrend, integrációs gate, checkpoint, archívum | kész; az integrációs gate a munkafa teljes suite-ján fut | D-050, `orchestrator_run.py` |
+| 3.3 tartós reviewer-sor | nincs; a review a beszélgetésben, kézzel adott `submit_review` (M2) | D-046, O1 |
+| 3.4 felügyelő: `LLM_CALL`, hurok- és stall-detektálás | nincs (M3); a megosztott szerverre backoff van (D-048) | O2 |
+| 3.5 tervező (terv → spec, acceptance-generálás) | nincs (M4) | — |
+
+### Ami a pilot alatt bővítette a tervet
+
+- Megszakított, élő próbálkozás felvétele újraindításkor (reattach, D-053).
+- Munkafa-tisztítás friss projekt indulásakor (D-051), mert a fő repóból örökölt fájlok elrontották a gate-et.
+- A folytatás a szennyezett munkafán is működik (a tisztasági ellenőrzés a visszaállítás után fut).
+- A projekt-definíció JSON-ban marad (a stdlib-only elv, D-050).

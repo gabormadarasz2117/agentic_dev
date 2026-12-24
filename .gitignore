@@ -5,3 +5,7 @@ __pycache__/
 !.agent/current_task.json
 !.agent/README.md
 .venv/
+
+# Acceptance tests are private (docs/DECISIONS.md D-054): they stay in the local workspace only.
+tests/test_acceptance*.py
+fixtures/*/tests/test_acceptance*.py

@@ -113,3 +113,58 @@ A „n.a.” sorokhoz a futás során nem naplóztam a lépésszámot és az id�
 - A reviewer-szabály (gépi vagy Claude) rögzítése a mérés paramétereként, és a csoport A újramérése Claude-reviewerrel, azonos feladatokon. Ehhez a `run_matrix.py`-ban a review-lépést ki kell cserélni.
 - A riport tesztszám mezőjét a runnerben a `measured_tests` alapján kell kitölteni, a modell összegzése ne legyen a mérés forrása.
 - A kontextusvédelem (`83994d1`) mellett egy TASK-005 futás `prompt_tokens` naplózással, hogy a hosszú futások kontextus-használata mérhető legyen.
+
+
+---
+
+## Pilot: projekt-vezérlővel futtatott négy task (2026-12-21–23)
+
+**Projekt:** `projects/pilot/project.json` (`pilot-tasks-002-005`), a TASK-002 → 003 → 004 → 005 függőségi sorrendben.
+**Munkafa:** `agentic-dev-poc-pilot` (a fő repo klónja), a factory MCP erre a munkafára volt kötve (D-052).
+**Állapot:** `projects/pilot/state/` helyett a repón kívül (`archive/pilot-state/project_state.json`).
+**Eredmény:** `PROJECT_DONE`, mind a négy task `DONE`.
+**Beállítások:** `max_rework` 3, `max_steps` 80, `max_tokens` 32768 (a kimenet-plafon), `llm-timeout` 1500 s (az indulás 500 s-os volt, később emelve, lásd lent), `review_timeout` 10000 s.
+
+### Taskonként
+
+| Task | Próbálkozás | Review-döntések | Major | Minor | Megjegyzés |
+|---|---|---|---|---|---|
+| TASK-002 | 2 | CHANGES_REQUESTED, APPROVED | 1 (nagy számok ValueError, az első körös hiba visszatért) | 1 (riport 41 vs 70 teszt) | a második próbálkozás a javított konverzióval |
+| TASK-003 | 1 | APPROVED | 0 | 1 (riport 75 vs 130 teszt) | |
+| TASK-004 | 1 | APPROVED | 0 | 0 | a korábbi `in`/`len` recency-hiány lefedve |
+| TASK-005 | 3 | CHANGES_REQUESTED ×3, APPROVED | 8 | 2 (riport 122 vs 210, riport 125 vs 213) | az 1. próbálkozás a reviewer kétszer adott CHANGES-t; a 2. próbálkozás 80 lépésen belül nem jutott finish-ig (automatikus újraindítás); a 3. próbálkozás lett jóváhagyva |
+
+**Összesen:** 8 beküldött review (4 CHANGES_REQUESTED, 4 APPROVED), 9 major finding. A szabályalapú
+gate a legacy fájlok eltávolítása után minden körben zöld volt (a pilot első indulásában a gate piros volt,
+lásd lent). A hibák a specifikáció-ellenőrzésben (a reviewer kézi teszt-kísérleteiben) derültek ki. Ez
+megerősíti a D-037 indokát: a gate és a specifikáció-megfelelés különböző kérdések.
+
+### Adatok
+
+- **Lépések és idő:** a TASK-005 3. próbálkozásának utolsó köre 9 lépés, 166 s volt. A 2026-12-23-i rework-hurok (500 s-os
+  időtúllépések, 16 000 tokenes válaszok) után az `llm-timeout` 1500 s-ra emelve.
+- **Mért tesztszám:** TASK-002 70, TASK-003 130, TASK-004 173, TASK-005 213 (a teljes suite, a munkafa aktuális állapota).
+- **Riport-eltérések:** 5 eset, a runner 2-t jelölt (`report_claim_mismatch` nem üres). A modell összegzése minden körben eltért a mért számtól.
+
+### Kézi beavatkozások (amelyek automatizálandók)
+
+Ezek a pilot során szükségesek voltak. A rendszer nem kezelte őket automatikusan:
+
+1. **Örökölt fájlok a munkafán** (`tests/test_acceptance.py`, `src/text_utils.py`): a gate-et elrontották. Kézzel törölve (`fd40c05`), azóta a munkafa-tisztítás automatikus (D-051).
+2. **Folytatási hiba:** a megszakított, szennyezett munkafa tisztasági ellenőrzése elutasította a folytatást. Kódjavítás (`a47fa23`).
+3. **Élő próbálkozás újraindítása:** a kész, review-ra váró próbálkozás eldobása volt volna. Javítva: reattach (D-053).
+4. **Időtúllépés:** a 500 s-os `llm-timeout` ismétlődő rework-kört okozott. Az alapértelmezés 1500 s lett (D-048). A hurok-detektálás (O2) még nincs.
+5. **Factory-kötés és Desktop-újraindítás:** a Claude Desktop konfigurációját kézzel kellett átírni, az MCP-kapcsolat újraindítás után működött (D-052).
+6. **Többszöri orchestrator-újraindítás:** megszakadt tool-hívások miatt az orchestrator több alkalommal újra lett indítva kézzel.
+
+### Mit bizonyít a pilot
+
+- A projekt-vezérlő végigvitte a négy taskot a függőségi sorrendben, mindegyiket commit-láncolta a munkafán.
+- A szabályalapú gate és a reviewer döntései külön hibákat találtak; a javítási körök működtek.
+- A megszakítás és a folytatás valódi, többször tesztelt eset volt (D-040, D-041, D-053).
+
+### Mit nem bizonyít
+
+- Emberi beavatkozás nélküli futást: a fenti hat pont kézi volt.
+- Hurok- és stall-felismerést: az időtúllépéses hurkot a rendszer nem ismerte fel.
+- Mérési módot (rejtett acceptance-teszt): a teszt a munkafán volt látható.

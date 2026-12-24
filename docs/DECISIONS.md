@@ -12,7 +12,7 @@ Státusz: **Elfogadva** (Accepted), **Módosítva** (Amended), **Elvetve** (Reje
 ## D-001 – Munkaterület és átadás
 **Státusz:** Elfogadva
 **Döntés:** A projekt a konténerben épül, teljes tesztelés után `agentic-dev-poc.zip`
-formában kerül átadásra. A felhasználó gépére (`<felhasználó>/...`) nem írtam.
+formában kerül átadásra. A felhasználó gépére (helyi útvonal) nem írtam.
 **Indok:** A felhasználó nem volt a gép előtt; a home könyvtárba való írás és a
 Claude Desktop / Desktop Commander oldali tesztelés (P0, P3, P5) a gépen futna, ezt
 csak a felhasználó jelenlétében érdemes elindítani. A zip-átadás visszafordítható és
@@ -380,3 +380,94 @@ Ha a modell saját tesztje elbukik, az sérti a task "a teljes suite zöld" felt
 3. **Bizonyíték-hivatkozás a döntésben:** a `submit_review` a bizonyíték digestjét (`evidence_digest`) a `claude_review.json`-ba és a naplóba írja. A séma a plusz mezőt nem utasítja el.
 **Megjegyzés:** a `report_claim_mismatch` nem kapu, hanem a reviewer dolga (`minor` finding a politika 5. pontja szerint). A szerver csak megjeleníti.
 **Tesztek:** a teljes `local_agent/tests` suite 130/130 zöld.
+
+
+---
+
+## D-046 – Review-határidő és reviewer-ciklus
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-19)
+**Döntés:** A reviewer a Desktopon futó Claude. A review-határidő (`--review-timeout`) 10000 s. A projekt-definícióban (`defaults.review_timeout_s`) állítható.
+**Indok:** A reviewer csak aktív beszélgetésben dolgozik. Egy hosszabb határidő tolerálja a Desktop-kapcsolat rövid kiesését, de nem szünteti meg a kockázatot.
+**Következmény:** Időtúllépéskor a factory `BLOCKED`-ra állítja a futást. Az orchestrator ezt automatikus újraindítással kezeli a büdzsén belül (D-050).
+**Dokumentáció:** `ORCHESTRATOR_PLAN.md` 3.3, `OPEN_ITEMS.md` O7.
+
+---
+
+## D-047 – Kontextuskeret: a teljes kérés nem haladhatja meg a 131 072 tokent
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-19)
+**Döntés:** Minden kérésre: `prompt_tokens + max_tokens <= 131072` (128k). A bemenet legfeljebb 128k lehet, de a kimenet ugyanabból a keretből fogy. A kimenet kérésenként dinamikusan számolt: `max_tokens = min(KIMENET_PLAFON, 131072 - prompt_becslés - 2048)`. A kimenet-plafon kezdetben 32768 (`output_cap`). Ha a keret nem fér a minimális kimenetbe (4096), a kérés nem indul, és tiszta hiba (`context too large`) keletkezik.
+**Indok:** A szerver ablaka 131 072 token. Fix 120k-s prompt-keret 32k kimenettel együtt túllépte volna a keretet.
+**Megvalósítás:** `local_agent/backend.py` (`_plan_max_tokens`, `_check_context_budget`, `_compact_history`). A prompt-becslés az utolsó `usage.prompt_tokens` értékből és az új üzenetek karakterhosszából készül (kb. 3 karakter/token).
+**Korlát:** Valódi, hosszú futásban nem mért (`OPEN_ITEMS.md` O5, O6).
+**Tesztek:** `test_context_guard.py` (20 teszt).
+
+---
+
+## D-048 – Megosztott modellszerver: újrapróbálás backoff-fal
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-19)
+**Döntés:** A modellszerver más munkán is dolgozik, ezért a `_chat` tranziens hibákat (429, 500, 502, 503, 504), időtúllépést és kapcsolódási hibát újrapróbál exponenciális backoff-fal (10 s, 20 s, 40 s…, legfeljebb 300 s), alapból 4-szer. A 400-as hibát (például context overflow) azonnal jelzi. Az `llm-timeout` alapértéke 1500 s (32k kimenet ~30 tok/s mellett ~1000 s).
+**Indok:** A 500 s-os időtúllépés legitim, hosszú kimeneteket is megszakított, és ismétlődő rework-kört okozott (2026-12-23).
+**Tesztek:** `test_context_guard.py` (retry-tesztek).
+
+---
+
+## D-049 – Acceptance-fájlok task-onként; a rejtés csak mérési módban (módosítja D-033-at)
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-19 és 2026-12-23)
+**Döntés:**
+1. Task-onként külön acceptance-fájl: `tests/test_acceptance_<task_slug>.py` (például `TASK-002` → `tests/test_acceptance_task_002.py`). A `test_` előtag miatt a pytest gyűjti. A régi `tests/test_acceptance.py` név továbbra is felismerhető.
+2. Az acceptance-fájlok védettek a módosítástól, és az agent eszközei nem listázhatják, olvashatják vagy futtathatják őket (D-027). A `run_tests` minden acceptance-fájlt kizár a futtatásból.
+3. **A D-033 módosul:** a rejtés alapértelmezésben nincs bekapcsolva. A teszt a munkafán látszik, és a modell kódja olvashatja. A rejtés csak mérési módban lenne szükséges (`hidden_acceptance: true`), ahol a teszt a projekt-tárolóban van és csak a gate előtt másolódik be. Ez a mérési mód még nincs implementálva (`OPEN_ITEMS.md` O4).
+**Indok:** A cél a minél kevesebb lépéssel a helyes megvalósítás. Az elrejtés csak akkor indokolt, ha egy mérés a modell teszt-ismeretétől független eredményt igényel.
+**Tesztek:** `test_acceptance_naming.py` (14 teszt).
+
+---
+
+## D-050 – Projekt-definíció JSON-ban; az orchestrator döntési szabályai
+**Státusz:** Elfogadva (2026-12-19, a tervhez képest módosítva)
+**Döntés:**
+1. A projekt-definíció JSON (`projects/<név>/project.json`), nem YAML. A harness csak a standard könyvtárat használja (D-003), és a `pyyaml` nincs a venv-ben.
+2. A task-sorrend a `depends_on` topologikus rendezése, egyenlőségnél a definíció sorrendje.
+3. `FAILED` és `BLOCKED` kimenetre automatikus újraindítás a büdzsén belül (`max_auto_restarts`, alapból 2). A büdzsé kimerülése `STOPPED` állapotot ad, `critical` döntéssel és okkal.
+4. Megszakítás után a `RUNNING` task folytatható, és nem számít újraindításnak (`RESUME` döntés).
+5. Az állapot atomi írással (`os.replace`) mentődik, a projekt nevét és a task-id-kat betöltéskor ellenőrzi.
+**Indok:** Az emberi beavatkozás csak kritikus esetben (`ORCHESTRATOR_PLAN.md` 1. pont), a többi döntés szabály szerint gépi.
+**Tesztek:** `test_orchestrator.py` (25 teszt).
+
+---
+
+## D-051 – Munkafa-tisztítás friss projekt indulásakor
+**Státusz:** Elfogadva (2026-12-23)
+**Döntés:** Egy friss projekt első indulása előtt az orchestrator eltávolítja a munkafa követett fájljai közül azokat, amelyek nincsenek a projekt `workspace_keep` listájában (fnmatch-minták). Egy `project baseline` commit rögzíti, és `PRUNE` döntés kerül az állapotba. Az alapértelmezett lista: `.agent/*`, `.gitignore`, `README.md`, `pyproject.toml`, `src/__init__.py`. A tisztítás egyszer fut: ha van `PRUNE` döntés, vagy már indult task, nem ismétlődik.
+**Indok:** A harness repóból örökölt fájlok (például a TASK-001 `tests/test_acceptance.py`) a teljes suite-ot elrontották a pilot első futásában. Ezt kézzel kellett eltávolítani.
+**Korlát:** Az alapértelmezett lista a harnessre szabott, más projektnek saját listát kell megadnia (`OPEN_ITEMS.md` O9).
+**Tesztek:** `test_orchestrator_run.py` (3 új teszt).
+
+---
+
+## D-052 – A factory-kötés a pilot munkafára
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-23)
+**Döntés:** A factory MCP-szerver repo-útvonala a Claude Desktop konfigurációjában van (`mcpServers.factory.args`, `--repo` kapcsoló). Projektenként egyszer kell átállítani az új munkafára. A pilot idején a `--repo` a pilot munkafára (`agentic-dev-poc-pilot`) mutatott. Az átállítás után a Claude Desktopot újra kell indítani.
+**Megjegyzés:** A konfigurációs fájl a Desktop saját könyvtárában van, nem a repóban. A repó nem tartalmaz titkot és nem tartalmazza ezt a fájlt.
+**Korlát:** Több párhuzamos projekt esetén ez korlátozó (`OPEN_ITEMS.md` O8).
+
+---
+
+## D-053 – Élő próbálkozás felvétele újraindításkor (reattach)
+**Státusz:** Elfogadva (2026-12-23)
+**Döntés:** Ha az orchestrator megszakad, és a task munkafája még egy élő runner-próbálkozást tartalmaz (a runner állapotfájljában azonos `run_id`, nincs terminális esemény), a folytatás nem állítja vissza a munkafát és nem indítja újra a taskot. A runner a meglévő állapotból folytatja.
+**Indok:** A pilotban a TASK-005 harmadik próbálkozása kész volt, review-ra várt, az újraindítás pedig eldobta volna.
+**Korlát:** A review-visszajelzés az újraindítással elvész, ha a runner állapotát mégis újraépíteni kell (`OPEN_ITEMS.md` O1).
+**Tesztek:** `test_orchestrator_run.py` (reattach-teszt).
+
+
+---
+
+## D-054 – Licenc, nyilvános repó és privát acceptance-tesztek
+**Státusz:** Elfogadva (felhasználói döntés, 2026-12-24)
+**Döntés:**
+1. **Licenc:** PolyForm Noncommercial License 1.0.0 (`LICENSE`). A szöveg a hivatalos plain text, a `Required Notice:` sorban a szerző neve és a GitHub-profil áll.
+2. **Repó:** nyilvános GitHub-repó: `https://github.com/gabormadarasz2117/agentic_dev.git`.
+3. **Acceptance-tesztek nem kerülnek közzétételre.** Ez érinti a `tests/test_acceptance.py` (TASK-001 baseline) és a `fixtures/task-00x/tests/test_acceptance.py` fájlokat. A `.gitignore` ezeket kizárja (`tests/test_acceptance*.py`, `fixtures/*/tests/test_acceptance*.py`). A fájlok a helyi munkafában megmaradnak, a repóban nincsenek.
+**Előzmény:** a git-előzményekben az acceptance-fájlok korábban szerepeltek. A közzététel előtt az előzményekből is eltávolítottuk őket (`git filter-branch`, az öt érintett útvonalra). Ettől a commit-hash-ek megváltoztak. A dokumentumokban szereplő korábbi hash-ek (például a pilot-fázis commitjai) a módosítás előtti előzményre vonatkoznak.
+**Indok:** A rejtett mérés csak akkor ér valamit, ha a teszt nem nyilvános. Ha később mérési módra van szükség (`hidden_acceptance`, `OPEN_ITEMS.md` O4), a teszt a helyi munkafában vagy privát tárolóban marad.
+**Következmény:** A nyilvános repóban a `pytest -q` a TASK-001 baseline tesztjeit nem találja (nincs `tests/` acceptance-fájl), a harness tesztjei (`local_agent/tests`) változatlanok. A pilot projekt újrafuttatásához a privát acceptance-fájlok kellenek a helyi munkafához.

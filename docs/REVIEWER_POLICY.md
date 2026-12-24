@@ -44,3 +44,18 @@ Minden döntés `review_id`-val, indoklással és a bizonyíték-hivatkozással 
 2. **Olvassa-e a reviewer a rejtett acceptance-teszteket?** (A `FACTORY_MCP_DESIGN.md` 85. sora kérdezi.) Javaslat: igen, a findingben a specifikációra hivatkozunk, nem a teszt szövegére.
 3. **Mi számít `BLOCKED`-nak a rework-arány szempontjából?** Javaslat: külön kategória, nem `DONE` és nem hiba.
 4. **Egy futás max. hány iterációja** (a `--max-rework` 2 most)? A rework-arány mérése a 0, 1, 2 körös futások eloszlását igényli, ezért a határ legyen fix és rögzített.
+
+
+---
+
+## Frissítés (2026-12-23) – a gyakorlatban alkalmazott szabályok
+
+Ez a szakasz a pilot (`EXPERIMENT_RESULTS.md`, "Pilot" szakasz) alapján rögzíti, hogyan alkalmazta a reviewer a politikát. A korábbi pontok érvényesek, az alábbiak pontosítják őket.
+
+1. **Határidő:** a review-timeout 10000 s (D-046). Döntést a bizonyíték ellenőrzése után azonnal kell beküldeni. A határidő lejárta `BLOCKED`-ra vezet.
+2. **Review-azonosító:** futáson belül egyedi. Újrapróbálkozásnál a próbálkozás sorszámát is tartalmazza (például `TASK-005-pilot-a3-iter2`), hogy az újraindított futás ne ütközzön a korábbival.
+3. **Kézi teszt-kísérlet:** a reviewer a specifikációt a munkafán lévő kóddal ellenőrzi, nem csak a gate-tel. A pilotban így derült ki a 9 major hiba (például nem hashelhető elemek kivétele, a set/frozenset egyenlőség, az azonos NaN-objektum). A gate ezeket nem fogta meg, mert a modell saját tesztjei nem fedték.
+4. **Riport-eltérés:** minor finding, nem kapu. A `measured_tests` a mérés forrása, a modell összegzése nem bizonyíték (D-042). Ha a runner nem jelöli, a reviewer kézzel rögzíti.
+5. **Minor findinggel APPROVED** megengedett, ha a döntés rögzíti az eltérést (D-044 1. pont).
+6. **Rework-határ:** 3 körig javítható. A pilot TASK-005 3 körön belül lezárult.
+7. **Újraindítás után:** a folytatott futás új review-kört kap. A korábbi findingeket a reviewer újra megnézi, és a modell felé nem visszük át automatikusan (`OPEN_ITEMS.md` O1).

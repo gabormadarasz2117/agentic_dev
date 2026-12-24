@@ -87,3 +87,13 @@ Ha bármelyik nem teljesül, a válasz `accepted: false` és az ok. A fájl nem 
 4. Lecseréljük a `factory-spike` bejegyzést `factory`-ra, és a spike-kód megmarad referenciának?
 
 Az 1–4-es kérdésekre adott válasz után kezdem az M1-et.
+
+
+---
+
+## Frissítés (2026-12-23) – repo-kötés és a Desktop-konfiguráció
+
+- A factory MCP-szerver `--repo` kapcsolója a Claude Desktop konfigurációjában van (`mcpServers.factory.args`). Nem a repóban, hanem a Desktop saját könyvtárában, nem követjük git-tel.
+- A kötés egy munkafához tartozik. Projektenként az átállítás egyszeri lépés, utána az orchestrator ezen a munkafán dolgozik. Az átállítás után a Desktopot újra kell indítani (D-052).
+- Az MCP-hívások időnként 4 percig nem válaszolnak. Ilyenkor a reviewer a hívást újrapróbálja (az olvasási hívások biztonságosan ismételhetők), és nem ír döntést félig. A `submit_review` elfogadási választ ad, ha az állapot `WAITING_FOR_REVIEW`.
+- A pilot során a factory-állapot (`factory_status`) a munkafa `.agent/state.json` fájljából olvasódik. Az orchestrator újraindítása ezt a fájlt a folytatott próbálkozás állapotával írja felül (D-053).
